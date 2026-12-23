@@ -5,13 +5,16 @@ using UnityEngine;
 
 // The way to win: find gas in the house and pour it into the van, survive enough
 // waves, start the engine, hold out while it warms up, then get everyone back to
-// the van. Sits on the van.
+// the van. If everyone goes down first, you lose. Sits on the van.
 [RequireComponent(typeof(NetworkObject))]
 public class GasRun : NetworkBehaviour
 {
-    public enum Stage { FindGas, StartEngine, WarmingUp, GetIn, Escaped }
+    public enum Stage { FindGas, StartEngine, WarmingUp, GetIn, Escaped, Lost }
 
     public static GasRun Instance { get; private set; }
+
+    // Won or lost. Everything waits for the host to start again.
+    public static bool GameOver => Instance != null && Instance.IsSpawned && Instance.stage.Value >= Stage.Escaped;
 
     // True on your own machine while you pour or start the engine, so Gun won't fire.
     public static bool HandsBusy { get; private set; }
@@ -23,13 +26,20 @@ public class GasRun : NetworkBehaviour
     [SerializeField] int cansInTheHouse = 5;
     [SerializeField] int cansUpstairs = 2;              // at least this many
     [SerializeField] float pourSeconds = 3f;
-    [SerializeField] Vector3[] hidingPlaces;
+    [SerializeField] Vector3[] hidingPlaces;            // a room can have several. Only one is used.
+
+    [Header("Planks lying around")]
+    [SerializeField] NetworkObject plankPilePrefab;
+    [SerializeField] int plankPiles = 4;                // each in a room without gas
 
     [Header("Getting away")]
     [SerializeField] int wavesFirst = 3;                // Dispatch won't let you leave before this. 0 turns it off.
     [SerializeField] float startSeconds = 2f;
     [SerializeField] float warmUpSeconds = 40f;
     [SerializeField] int engineNoiseZombies = 14;       // extra zombies the noise brings
+
+    [Header("Losing")]
+    [SerializeField] float lostAfter = 2.5f;            // seconds with nobody left standing
 
     [Header("The van")]
     [SerializeField] Vector3 vanSize = new Vector3(5.4f, 2.2f, 2.2f);
@@ -40,7 +50,7 @@ public class GasRun : NetworkBehaviour
     readonly NetworkVariable<int> gas = new NetworkVariable<int>();
     readonly NetworkVariable<double> engineReadyAt = new NetworkVariable<double>();
     readonly NetworkVariable<double> startedAt = new NetworkVariable<double>();
-    readonly NetworkVariable<double> escapedAt = new NetworkVariable<double>();
+    readonly NetworkVariable<double> endedAt = new NetworkVariable<double>();
     readonly NetworkVariable<int> peopleAtVan = new NetworkVariable<int>();
     readonly NetworkVariable<int> wavesDone = new NetworkVariable<int>();
 
@@ -48,6 +58,7 @@ public class GasRun : NetworkBehaviour
     float progress;         // of what you're holding F for
     bool letGo = true;
     bool begun;
+    double teamDownSince = -1;
 
     double Now => NetworkManager.ServerTime.Time;
 
@@ -71,20 +82,45 @@ public class GasRun : NetworkBehaviour
         stage.Value = Stage.FindGas;
         gas.Value = 0;
         wavesDone.Value = 0;
+        teamDownSince = -1;
         startedAt.Value = Now;
-        HideCans();
+        HideThings();
     }
 
-    void HideCans()
+    void HideThings()
     {
         if (hidingPlaces == null || hidingPlaces.Length == 0) return;
 
-        // Shuffle, then take a few from upstairs before the rest.
-        List<Vector3> places = hidingPlaces.OrderBy(p => Random.value).ToList();
-        List<Vector3> chosen = places.Where(p => p.y > 2f).Take(cansUpstairs).ToList();
-        chosen.AddRange(places.Where(p => !chosen.Contains(p)).Take(Mathf.Max(0, cansInTheHouse - chosen.Count)));
-        foreach (Vector3 place in chosen) SpawnCan(place);
+        // Shuffle the rooms, then take a few from upstairs before the rest. A room
+        // with many hiding places is no more likely to get something.
+        RoomNames names = FindAnyObjectByType<RoomNames>();
+        List<Vector3[]> rooms = hidingPlaces
+            .GroupBy(p => names != null && names.At(p).Length > 0 ? names.At(p) + (p.y > 2f) : p.ToString())
+            .Select(room => room.ToArray()).OrderBy(room => Random.value).ToList();
+        List<Vector3[]> withGas = rooms.Where(room => room[0].y > 2f).Take(cansUpstairs).ToList();
+        withGas.AddRange(rooms.Except(withGas).Take(Mathf.Max(0, cansInTheHouse - withGas.Count)).ToList());
+        foreach (Vector3[] room in withGas) SpawnCan(AnyOf(room));
+
+        if (plankPilePrefab == null) return;
+        foreach (Vector3[] room in rooms.Except(withGas).Take(plankPiles)) SpawnPlanks(room);
     }
+
+    // Turns the pile until it fits, so planks don't stick out of a wall.
+    void SpawnPlanks(Vector3[] room)
+    {
+        Vector3 spot = AnyOf(room);
+        Quaternion turn = Quaternion.identity;
+        for (int attempt = 0; attempt < 80; attempt++)
+        {
+            spot = AnyOf(room);
+            turn = Quaternion.Euler(0f, Random.Range(0f, 180f), 0f);
+            if (!Physics.CheckBox(spot + Vector3.up * 0.14f, new Vector3(0.55f, 0.06f, 0.16f), turn,
+                    GameLayers.World, QueryTriggerInteraction.Ignore)) break;
+        }
+        NetworkManager.SpawnManager.InstantiateAndSpawn(plankPilePrefab, position: spot, rotation: turn);
+    }
+
+    static Vector3 AnyOf(Vector3[] places) => places[Random.Range(0, places.Length)];
 
     // Host only. The shop uses this too.
     public void SpawnCan(Vector3 floor)
@@ -124,6 +160,7 @@ public class GasRun : NetworkBehaviour
             foreach (NetworkClient client in NetworkManager.ConnectedClientsList)
             {
                 if (client.PlayerObject == null) continue;
+                if (client.PlayerObject.GetComponent<PlayerHealth>().IsDead) continue;  // no waiting for the dead
                 everyone++;
                 if (DistanceToVan(client.PlayerObject.transform.position) <= getInDistance) near++;
             }
@@ -131,21 +168,44 @@ public class GasRun : NetworkBehaviour
             if (everyone > 0 && near == everyone) Escape();
         }
 
-        if (stage.Value == Stage.Escaped && Input.GetKeyDown(KeyCode.Return)) PlayAgain();
+        if (!GameOver)
+        {
+            if (!PlayerHealth.TeamIsDown()) teamDownSince = -1;
+            else if (teamDownSince < 0) teamDownSince = Now;
+            else if (Now >= teamDownSince + lostAfter) Lose();
+        }
+
+        if (GameOver && !JoinMenu.Paused && Input.GetKeyDown(KeyCode.Return)) PlayAgain();
+    }
+
+    // The zombies stay and wander around you.
+    void Lose()
+    {
+        stage.Value = Stage.Lost;
+        endedAt.Value = Now;
+        if (spawner != null) spawner.StopAll();
     }
 
     void Escape()
     {
         stage.Value = Stage.Escaped;
-        escapedAt.Value = Now;
+        endedAt.Value = Now;
         if (spawner != null) spawner.StopAll();
+        ClearZombies();
+    }
+
+    static void ClearZombies()
+    {
         foreach (Zombie zombie in Zombie.Alive.ToArray()) zombie.NetworkObject.Despawn();
     }
 
     // Puts everything back without anyone having to rejoin.
     void PlayAgain()
     {
+        if (spawner != null) spawner.StopAll();
+        ClearZombies();
         foreach (GasCan can in GasCan.All.ToArray()) if (can != null) can.NetworkObject.Despawn();
+        foreach (PlankPile pile in PlankPile.All.ToArray()) if (pile != null) pile.NetworkObject.Despawn();
         foreach (ZombieBody body in ZombieBody.All.ToArray()) if (body != null) body.NetworkObject.Despawn();
         foreach (Barricade barricade in Barricade.All) barricade.StartOver();
         if (TeamCash.Instance != null) TeamCash.Instance.StartOver();
@@ -167,7 +227,7 @@ public class GasRun : NetworkBehaviour
         PlayerMove move = player != null ? player.GetComponent<PlayerMove>() : null;
         if (!Input.GetKey(KeyCode.F)) letGo = true;
 
-        bool ready = move != null && letGo && Input.GetKey(KeyCode.F) && move.Velocity.magnitude < 1.5f
+        bool ready = move != null && IsUp(player) && !ReviveHands.Busy && letGo && Input.GetKey(KeyCode.F) && move.Velocity.magnitude < 1.5f
             && DistanceToVan(player.transform.position) <= useDistance
             && (stage.Value == Stage.FindGas && HeldCan(move) != null
                 || stage.Value == Stage.StartEngine && JobDone && !move.IsCarrying);
@@ -217,9 +277,11 @@ public class GasRun : NetworkBehaviour
     bool SenderIsHere(RpcParams rpcParams)
     {
         return NetworkManager.ConnectedClients.TryGetValue(rpcParams.Receive.SenderClientId, out NetworkClient client)
-            && client.PlayerObject != null
+            && client.PlayerObject != null && IsUp(client.PlayerObject)
             && DistanceToVan(client.PlayerObject.transform.position) <= useDistance + 1.5f;
     }
+
+    static bool IsUp(NetworkObject player) => player.GetComponent<PlayerHealth>().IsUp;
 
     // From the side of the van, not its middle.
     float DistanceToVan(Vector3 position)
@@ -232,16 +294,16 @@ public class GasRun : NetworkBehaviour
 
     NetworkObject LocalPlayer()
     {
-        return NetworkManager.LocalClient != null ? NetworkManager.LocalClient.PlayerObject : null;
+        return NetworkManager != null && NetworkManager.LocalClient != null ? NetworkManager.LocalClient.PlayerObject : null;
     }
 
     void OnGUI()
     {
-        if (!IsSpawned) return;
+        if (JoinMenu.Paused || !IsSpawned) return;
         NetworkObject player = LocalPlayer();
         if (player == null) return;
 
-        if (stage.Value == Stage.Escaped)
+        if (GameOver)
         {
             ShowEnding();
             return;
@@ -252,7 +314,7 @@ public class GasRun : NetworkBehaviour
         PlayerMove move = player.GetComponent<PlayerMove>();
         bool holdingCan = HeldCan(move) != null;
         if (holdingCan || stage.Value != Stage.FindGas) PointAtVan(move);
-        if (DistanceToVan(player.transform.position) > useDistance) return;
+        if (!IsUp(player) || DistanceToVan(player.transform.position) > useDistance) return;
 
         string hint = stage.Value == Stage.FindGas ? holdingCan ? "Hold F to pour the gas in" : "The van needs gas. Search the house."
             : stage.Value == Stage.StartEngine ? !JobDone ? "Dispatch: finish the job first." : move.IsCarrying ? "Put that down to start the engine" : "Hold F to start the engine. It will be loud."
@@ -274,7 +336,7 @@ public class GasRun : NetworkBehaviour
             case Stage.FindGas: return "Gas in the van " + gas.Value + " / " + cansNeeded + Waves();
             case Stage.StartEngine: return JobDone ? "The van is full. Start the engine." : "The van is full" + Waves();
             case Stage.WarmingUp: return "Hold out! Engine ready in " + Mathf.CeilToInt(Mathf.Max(0f, (float)(engineReadyAt.Value - Now)));
-            default: return "Get to the van!   " + peopleAtVan.Value + " / " + NetworkManager.ConnectedClientsIds.Count;
+            default: return "Get to the van!   " + peopleAtVan.Value + " / " + (PlayerHealth.All.Count - PlayerHealth.DeadCount());
         }
     }
 
@@ -294,11 +356,15 @@ public class GasRun : NetworkBehaviour
 
     void ShowEnding()
     {
-        int seconds = Mathf.RoundToInt((float)(escapedAt.Value - startedAt.Value));
-        string text = "YOU GOT OUT\n\nTime " + seconds / 60 + ":" + (seconds % 60).ToString("00")
+        int seconds = Mathf.RoundToInt((float)(endedAt.Value - startedAt.Value));
+        bool lost = stage.Value == Stage.Lost;
+        int dead = PlayerHealth.DeadCount();
+        string text = (lost ? "NOBODY LEFT STANDING\nThe tow truck is on its way." : dead > 0 ? "YOU GOT OUT\nLeft behind: " + dead : "YOU GOT OUT")
+            + "\n\nTime " + seconds / 60 + ":" + (seconds % 60).ToString("00")
+            + (lost ? "\nGas in the van " + gas.Value + " / " + cansNeeded + "\nWaves survived " + wavesDone.Value : "")
             + (TeamCash.Instance != null ? "\nCash left $" + TeamCash.Instance.Amount : "")
             + (IsServer ? "\n\nPress Enter to play again" : "\n\nWaiting for the host to play again");
-        GUI.Box(new Rect(Screen.width / 2f - 150, Screen.height / 2f - 80, 300, 160), text);
+        GUI.Box(new Rect(Screen.width / 2f - 150, Screen.height / 2f - 95, 300, 190), text);
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

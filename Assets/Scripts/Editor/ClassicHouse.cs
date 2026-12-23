@@ -255,7 +255,7 @@ public static class ClassicHouse
         return lamp;
     }
 
-    static void BakeNavMesh()
+    public static void BakeNavMesh()
     {
         if (!AssetDatabase.IsValidFolder(NavMeshFolder)) AssetDatabase.CreateFolder("Assets/Scenes", "ShowHome");
         NavMeshSurface surface = Object.FindAnyObjectByType<NavMeshSurface>();

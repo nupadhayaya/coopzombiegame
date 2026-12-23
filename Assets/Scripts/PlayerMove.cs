@@ -11,6 +11,7 @@ public class PlayerMove : NetworkBehaviour
     [SerializeField] float jumpHeight = 0.8f;
     [SerializeField] float gravity = -20f;
     [SerializeField] float carrySpeed = 4.4f;
+    [SerializeField] float crawlSpeed = 0.9f;       // when you're down
     [SerializeField] float accelerate = 16f;        // lower feels heavier
     [SerializeField] float brake = 20f;
     [SerializeField] float sprintBuildUp = 5f;      // from running up to a sprint
@@ -75,6 +76,7 @@ public class PlayerMove : NetworkBehaviour
     CharacterController controller;
     CarryBox carried;
     float pitch;
+    float watchYaw;
     float verticalSpeed;
     Vector3 planarVelocity;     // movement along the ground
     float stamina = 1f;         // 0 to 1
@@ -108,6 +110,7 @@ public class PlayerMove : NetworkBehaviour
     // CameraFeel reads these.
     public Camera View => playerCamera;
     public float Pitch => pitch;
+    public float WatchYaw => watchYaw;              // where a dead player looks
     public Vector3 Velocity => planarVelocity;
     public bool Grounded => wasGrounded;
     public bool Sliding => sliding;
@@ -137,7 +140,10 @@ public class PlayerMove : NetworkBehaviour
         SetCursorLocked(true);
     }
 
-    public void GoToStart()
+    // Players are spread out so they don't appear inside each other.
+    public void GoToStart() => GoTo(new Vector3(OwnerClientId % 4 * 1.5f, 1.1f, 0f));
+
+    public void GoTo(Vector3 place)
     {
         if (sliding) EndSlide();
         traversing = false;
@@ -146,10 +152,9 @@ public class PlayerMove : NetworkBehaviour
         stamina = 1f;
         tired = false;
 
-        // The controller has to be off while we move the player. Players are
-        // spread out so they don't appear inside each other.
+        // The controller has to be off while we move the player.
         controller.enabled = false;
-        transform.position = new Vector3(OwnerClientId % 4 * 1.5f, 1.1f, 0f);
+        transform.position = place;
         controller.enabled = true;
     }
 
@@ -167,14 +172,20 @@ public class PlayerMove : NetworkBehaviour
 
         if (Cursor.lockState == CursorLockMode.Locked) Look();
         Move();
-        if (JoinMenu.Paused) return;
+        if (JoinMenu.Paused || !health.IsUp) return;
         if (Input.GetKeyDown(KeyCode.E)) ToggleCarry();
         UpdateThrow();
     }
 
     void Look()
     {
-        transform.Rotate(0f, Input.GetAxis("Mouse X") * mouseSensitivity, 0f);
+        float turn = Input.GetAxis("Mouse X") * mouseSensitivity;
+        if (health.IsDead) watchYaw += turn;    // you look around, your body doesn't
+        else
+        {
+            transform.Rotate(0f, turn, 0f);
+            watchYaw = transform.eulerAngles.y;
+        }
         pitch = Mathf.Clamp(pitch - Input.GetAxis("Mouse Y") * mouseSensitivity, -85f, 85f);
         playerCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
     }
@@ -190,6 +201,9 @@ public class PlayerMove : NetworkBehaviour
         Vector3 input = transform.right * Input.GetAxisRaw("Horizontal")
                       + transform.forward * Input.GetAxisRaw("Vertical");
         input = JoinMenu.Paused ? Vector3.zero : Vector3.ClampMagnitude(input, 1f);
+
+        if (health.IsDead || health.BeingHelped) input = Vector3.zero;
+        if (sliding && !health.IsUp) EndSlide();
 
         airTime = controller.isGrounded ? 0f : airTime + Time.deltaTime;
         bool grounded = airTime < GroundGrace;
@@ -209,7 +223,7 @@ public class PlayerMove : NetworkBehaviour
         Sprinting = UpdateSprint(input);
 
         // Space goes over something low in front of you. Otherwise it's a jump.
-        if (grounded && carried == null && Input.GetKeyDown(KeyCode.Space) && TryStartVault(input)) return;
+        if (grounded && health.IsUp && carried == null && Input.GetKeyDown(KeyCode.Space) && TryStartVault(input)) return;
 
         if (!sliding && CanStartSlide(input, grounded)) StartSlide(input);
 
@@ -222,13 +236,14 @@ public class PlayerMove : NetworkBehaviour
             float topSpeed = carried != null ? carrySpeed : Sprinting ? sprintSpeed : runSpeed;
             if (tired) topSpeed *= tiredSpeed;
             topSpeed *= health.SpeedShare * cameraFeel.LimpShare; // slower the more hurt you are
+            if (!health.IsUp) topSpeed = crawlSpeed;
             Vector3 wanted = input * (topSpeed * DirectionShare(input));
             planarVelocity = Vector3.MoveTowards(planarVelocity, wanted, Acceleration(wanted, grounded) * Time.deltaTime);
         }
 
         if (controller.isGrounded && verticalSpeed < 0f) verticalSpeed = -2f; // stay on the floor
 
-        if (grounded && !tired && Input.GetKeyDown(KeyCode.Space))
+        if (grounded && !tired && health.IsUp && Input.GetKeyDown(KeyCode.Space))
         {
             Spend(jumpCost);
             if (sliding) EndSlide(); // jumping out of a slide keeps its speed
@@ -350,6 +365,7 @@ public class PlayerMove : NetworkBehaviour
     {
         bool sprinting = Input.GetKey(KeyCode.LeftShift)
             && carried == null
+            && health.IsUp
             && !sliding
             && !tired
             && Vector3.Dot(input, transform.forward) > 0.3f; // forwards only
@@ -384,6 +400,7 @@ public class PlayerMove : NetworkBehaviour
         return grounded
             && carried == null
             && !tired
+            && health.IsUp
             && health.Limp <= 0f                            // not on a bad leg
             && input.sqrMagnitude > 0.01f
             && planarVelocity.magnitude > runSpeed * 0.75f // you need a run-up
@@ -464,12 +481,18 @@ public class PlayerMove : NetworkBehaviour
         throwHeldAt = -1f;
     }
 
+    public void DropCarried()
+    {
+        if (carried != null) carried.DropRpc();
+        carried = null;
+        throwHeldAt = -1f;
+    }
+
     void ToggleCarry()
     {
         if (carried != null)
         {
-            carried.DropRpc();
-            carried = null;
+            DropCarried();
             return;
         }
 
@@ -505,7 +528,7 @@ public class PlayerMove : NetworkBehaviour
 
     void OnGUI()
     {
-        if (!IsSpawned || !IsOwner) return;
+        if (JoinMenu.Paused || !IsSpawned || !IsOwner) return;
 
         Rect bar = new Rect(20, Screen.height - 66, 140, 10);
         GUI.color = new Color(0f, 0f, 0f, 0.5f);

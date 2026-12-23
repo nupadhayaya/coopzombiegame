@@ -16,19 +16,25 @@ public class RoomNames : MonoBehaviour
 
     public Room[] rooms;
 
+    // The name of the room that a place is in, or "" if it's outside.
+    public string At(Vector3 place)
+    {
+        foreach (Room room in rooms)
+        {
+            if (place.x < room.min.x || place.x > room.max.x) continue;
+            if (place.z < room.min.z || place.z > room.max.z) continue;
+            if (place.y < room.min.y - 0.5f || place.y > room.min.y + 2.9f) continue;
+            return room.name;
+        }
+        return "";
+    }
+
     void OnGUI()
     {
         NetworkManager net = NetworkManager.Singleton;
-        if (net == null || net.LocalClient == null || net.LocalClient.PlayerObject == null) return;
+        if (JoinMenu.Paused || net == null || net.LocalClient == null || net.LocalClient.PlayerObject == null) return;
 
-        Vector3 player = net.LocalClient.PlayerObject.transform.position;
-        foreach (Room room in rooms)
-        {
-            if (player.x < room.min.x || player.x > room.max.x) continue;
-            if (player.z < room.min.z || player.z > room.max.z) continue;
-            if (player.y < room.min.y || player.y > room.min.y + 2.9f) continue;
-            GUI.Box(new Rect(Screen.width / 2f - 90, Screen.height - 50, 180, 30), room.name);
-            return;
-        }
+        string name = At(net.LocalClient.PlayerObject.transform.position);
+        if (name.Length > 0) GUI.Box(new Rect(Screen.width / 2f - 90, Screen.height - 50, 180, 30), name);
     }
 }

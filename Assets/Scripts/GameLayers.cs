@@ -10,6 +10,9 @@ public static class GameLayers
     // Shots pass through players and bodies.
     public const int ShotMask = ~((1 << Player) | (1 << Body) | (1 << 2));
 
+    // Walls, floors and furniture.
+    public const int World = ~((1 << Player) | (1 << Zombie) | (1 << Body) | (1 << 2));
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void SetUp()
     {

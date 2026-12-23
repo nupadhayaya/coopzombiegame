@@ -166,7 +166,7 @@ public class ZombieSpawner : MonoBehaviour
     void OnGUI()
     {
         NetworkManager net = NetworkManager.Singleton;
-        if (net == null || !net.IsListening) return;
+        if (JoinMenu.Paused || net == null || !net.IsListening) return;
 
         GUILayout.BeginArea(new Rect(Screen.width - 260, 20, 240, 150), GUI.skin.box);
         GUILayout.Label("Zombies " + Zombie.Alive.Count + "   Bodies " + ZombieBody.All.Count);

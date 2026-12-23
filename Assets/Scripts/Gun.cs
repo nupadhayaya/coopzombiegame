@@ -36,6 +36,7 @@ public class Gun : NetworkBehaviour
     bool cursorWasLocked;
     float hostNextShotAt;
     PlankBag planks;
+    PlayerHealth health;
 
     public override void OnNetworkSpawn()
     {
@@ -43,6 +44,7 @@ public class Gun : NetworkBehaviour
         spare = startingSpare;
         tracer.enabled = false;
         planks = GetComponent<PlankBag>();
+        health = GetComponent<PlayerHealth>();
     }
 
     void Update()
@@ -69,7 +71,8 @@ public class Gun : NetworkBehaviour
 
         // The click that grabs the mouse shouldn't also fire.
         bool locked = Cursor.lockState == CursorLockMode.Locked;
-        bool handsFull = planks != null && planks.Busy || GasRun.HandsBusy; // nailing a plank or pouring gas
+        bool handsFull = !health.IsUp || ReviveHands.Busy || GasRun.HandsBusy  // down, helping someone or pouring gas
+            || planks != null && planks.Busy;                                  // or nailing a plank
         if (locked && cursorWasLocked && !reloading && !handsFull && Input.GetMouseButtonDown(0) && Time.time >= nextShotAt)
         {
             if (ammo > 0) Shoot();
@@ -168,7 +171,7 @@ public class Gun : NetworkBehaviour
 
     void OnGUI()
     {
-        if (!IsSpawned || !IsOwner) return;
+        if (JoinMenu.Paused || !IsSpawned || !IsOwner) return;
 
         bool hit = Time.time < hitMarkerUntil;
         GUI.color = !hit ? Color.white : lastHitWasHead ? Color.red : Color.yellow;
@@ -180,4 +183,4 @@ public class Gun : NetworkBehaviour
         string label = reloadDoneAt > 0f ? "Reloading..." : ammo + spare == 0 ? "OUT (click to hit)" : "Ammo " + ammo + " / " + spare;
         GUI.Box(new Rect(Screen.width - 160, Screen.height - 50, 140, 30), label);
     }
-}
+}

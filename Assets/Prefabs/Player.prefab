@@ -213,6 +213,7 @@ MonoBehaviour:
   jumpHeight: 0.8
   gravity: -20
   carrySpeed: 4.4
+  crawlSpeed: 0.9
   accelerate: 16
   brake: 20
   sprintBuildUp: 5
@@ -221,6 +222,7 @@ MonoBehaviour:
   airAcceleration: 5
   sprintSpeed: 7
   sprintSeconds: 6
+  limpSprintDrain: 3
   staminaRefillSeconds: 5
   staminaRefillDelay: 0.8
   tiredUntil: 0.25
@@ -267,6 +269,17 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PlayerHealth
   ShowTopMostFoldoutHeaderGroup: 1
   maxHealth: 100
+  hurtBelow: 0.6
+  limpBelow: 0.35
+  worstAt: 0.1
+  hurtSpeed: 0.75
+  bleedSeconds: 30
+  reviveSeconds: 4
+  selfReviveSeconds: 5
+  reviveHealth: 40
+  safeSeconds: 2.5
+  helpDistance: 2.2
+  model: {fileID: 0}
 --- !u!114 &7898379432875623130
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -307,11 +320,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlankBag
   ShowTopMostFoldoutHeaderGroup: 1
-  startingPlanks: 3
+  startingPlanks: 0
   maxPlanks: 6
   nailSeconds: 1.2
   useDistance: 2.2
   standStillSpeed: 1.5
+  reach: 3
 --- !u!1 &2531656076679166101
 GameObject:
   m_ObjectHideFlags: 0

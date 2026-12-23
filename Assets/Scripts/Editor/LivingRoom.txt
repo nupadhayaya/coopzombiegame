@@ -1,0 +1,84 @@
+# The living room. Tools > Zombie Game > Dress House reads this file.
+# prop | name | x y z | turn | tip forward | tip sideways   Where a prefab goes. y is above the floor.
+# solid | name | center x y z | size x y z       What you bump into, on the prefab itself.
+# shadow | name | size x z                       The soft shadow under it.
+# light | name | x y z | red green blue | strength | range
+# spot | room | x y z                            Extra places where gas and planks can hide.
+piece|LivingRoomWalls|LivingRoomWall
+piece|LivingRoomFloor|LivingRoomFloor
+piece|LivingRoomCeiling|LivingRoomCeiling
+piece|LivingRoomTrim|LivingRoomTrim
+solid|Couch|0|0.22|0.02|2.18|0.44|0.92
+solid|Couch|0|0.65|-0.36|1.9|0.46|0.24
+solid|Couch|-0.98|0.31|0.02|0.22|0.62|0.9
+solid|Couch|0.98|0.31|0.02|0.22|0.62|0.9
+solid|Armchair|0|0.26|0.02|1|0.52|0.9
+solid|Armchair|0|0.78|-0.36|0.8|0.56|0.24
+solid|CoffeeTable|0|0.21|0|1.1|0.43|0.6
+solid|TVStand|0|0.28|0|1.3|0.56|0.48
+solid|TV|0|0.26|0|0.7|0.52|0.5
+solid|Bookshelf|0|1|0|1.1|2|0.34
+solid|FloorLamp|0|0.85|0|0.16|1.7|0.16
+solid|BoxBig|0|0.26|0|0.62|0.52|0.5
+solid|BoxSmall|0|0.18|0|0.46|0.36|0.4
+solid|Cooler|0|0.2|0|0.62|0.41|0.38
+solid|Toolbox|0|0.15|0|0.46|0.3|0.2
+solid|Plant|0|0.17|0|0.36|0.34|0.36
+solid|Papers|0|0.07|0|0.3|0.14|0.38
+shadow|Papers|0.5|0.55
+shadow|ToyTruck|0.3|0.45
+shadow|Couch|2.7|1.4
+shadow|Armchair|1.4|1.35
+shadow|CoffeeTable|1.45|0.95
+shadow|TVStand|1.6|0.85
+shadow|Bookshelf|1.4|0.75
+shadow|FloorLamp|0.55|0.55
+shadow|BoxBig|0.9|0.8
+shadow|BoxSmall|0.7|0.65
+shadow|Cooler|0.85|0.62
+shadow|Toolbox|0.65|0.4
+shadow|Plant|0.6|0.6
+prop|Couch|-7.2|0|7.75|90
+prop|Rug|-5.45|0|7.75|90
+prop|CoffeeTable|-5.3|0|7.7|87
+prop|TVStand|-3.38|0|7.75|-90
+prop|TV|-3.41|0.56|7.95|-72
+prop|Armchair|-8.95|0|5.05|45
+prop|FloorLamp|-9.45|0|6.05|0|7|5
+prop|Bookshelf|-4.25|0|11.71|180
+prop|BoxBig|-9.45|0|11.55|184
+prop|BoxSmall|-9.42|0.52|11.55|168
+prop|BoxBig|-8.75|0|11.5|171
+prop|Toolbox|-8.72|0.52|11.5|200
+prop|Cooler|-9.45|0|10.95|82
+prop|Plant|-4.75|0.17|4.55|20|0|88
+prop|Picture|-3.13|1.72|7.75|-90|0|13
+prop|Picture|-9.6|0.26|10.2|90|-14|0
+prop|ToyTruck|-5.75|0.012|8.55|128
+prop|Papers|-8.12|0|4.55|12
+prop|Papers|-3.4|0|6.8|-80
+prop|Clothes|-7.0|0.5|8.3|10
+prop|SuitcaseOpen|-5.9|0|9.75|200
+prop|Clothes|-6.3|0|10.5|60
+prop|Books|-4.4|0|11.0|15
+prop|Books|-5.3|0|10.9|140
+prop|Shoe|-4.6|0|9.2|70
+prop|PaperScatter1|-5.0|0.03|6.1|50
+prop|PaperScatter2|-8.4|0.026|9.4|200
+prop|LeafLitter|-9.1|0.022|8.0|0
+prop|LeafLitter|-6.5|0.024|4.95|130
+prop|BrokenGlass|-9.2|0.034|7.9|40
+prop|BrokenGlass|-6.4|0.036|4.8|10
+prop|BootPrints|-6.5|0.032|10.9|12
+prop|Curtain|-9.82|1.62|7.15|90|0|0
+prop|Curtain|-7.4|1.62|4.18|0|0|0
+prop|Curtain|-5.75|1.62|4.18|0|0|-4
+light|Floor lamp|-9.35|1.5|6.05|1|0.66|0.32|5|7
+light|Living room bulb|-6.5|2.1|8|1|0.8|0.52|1.7|7.2
+spot|Living room|-7.95|0.04|8.35
+spot|Living room|-9.55|0.04|4.42
+spot|Living room|-7.95|0.04|11.5
+spot|Living room|-5.15|0.04|11.6
+spot|Living room|-3.42|0.04|8.72
+spot|Living room|-9.62|0.04|9.7
+spot|Living room|-3.86|0.04|4.42

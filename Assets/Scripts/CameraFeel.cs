@@ -43,6 +43,11 @@ public class CameraFeel : MonoBehaviour
     [SerializeField] float limpDrag = 0.4f;         // share of speed lost on the bad leg
     [SerializeField] float tremble = 0.6f;          // degrees
 
+    [Header("On the ground")]
+    [SerializeField] float downDrop = 1.1f;         // how low your eyes are
+    [SerializeField] float downTilt = 14f;
+    [SerializeField] float watchDistance = 2.6f;    // behind the teammate you watch when you're dead
+
     const float SlideDrop = 0.7f;
 
     PlayerMove move;
@@ -58,6 +63,7 @@ public class CameraFeel : MonoBehaviour
     float dipSpeed;
     float shake;            // 0 to 1
     PlayerHealth health;
+    int watching;
 
     // PlayerMove slows down by this much on each step of the bad leg.
     public float LimpShare { get; private set; } = 1f;
@@ -83,6 +89,22 @@ public class CameraFeel : MonoBehaviour
         shake = Mathf.Clamp01(shake + 0.25f + damage / 40f);
     }
 
+    // The dead look over a teammate's shoulder. False if nobody is left to watch.
+    bool WatchTeammate()
+    {
+        var others = PlayerHealth.All.FindAll(p => p != health && !p.IsDead);
+        if (others.Count == 0) return false;
+        if (!JoinMenu.Paused && Input.GetMouseButtonDown(0)) watching++;
+
+        Vector3 from = others[watching % others.Count].transform.position + Vector3.up * 0.7f;
+        Quaternion look = Quaternion.Euler(move.Pitch, move.WatchYaw, 0f);
+        Vector3 back = look * Vector3.back;
+        float distance = Physics.SphereCast(from, 0.2f, back, out RaycastHit wall, watchDistance,
+            GameLayers.World, QueryTriggerInteraction.Ignore) ? wall.distance : watchDistance;
+        view.SetPositionAndRotation(from + back * distance, look);
+        return true;
+    }
+
     // Smooth noise from -1 to 1.
     static float Wobble(float channel, float speed) => Mathf.PerlinNoise(channel * 17.3f, Time.time * speed) * 2f - 1f;
 
@@ -94,8 +116,12 @@ public class CameraFeel : MonoBehaviour
         float speed = move.Velocity.magnitude;
         bool stepping = move.Grounded && !move.Sliding && !move.Traversing;
 
-        drop = Mathf.MoveTowards(drop, move.Sliding ? SlideDrop : 0f,
-            SlideDrop / Mathf.Max(move.SlideCameraTime, 0.01f) * dt);
+        if (health.IsDead && WatchTeammate()) return;
+
+        // Falling over and getting back up take a moment.
+        bool fallen = !health.IsUp;
+        drop = Mathf.MoveTowards(drop, fallen ? downDrop : move.Sliding ? SlideDrop : 0f,
+            (fallen || drop > SlideDrop ? 2.4f : SlideDrop / Mathf.Max(move.SlideCameraTime, 0.01f)) * dt);
 
         // Steps follow the distance you cover, so they always match your speed.
         if (stepping) stride += speed / strideLength * dt;
@@ -112,14 +138,14 @@ public class CameraFeel : MonoBehaviour
         dip = Mathf.Clamp(dip + dipSpeed * dt, -0.45f, 0.1f);
 
         float sideways = Vector3.Dot(move.Velocity, transform.right) / 6f;
-        float wantedLean = move.Traversing ? vaultLean : move.Sliding ? slideLean : -sideways * strafeLean;
+        float wantedLean = health.IsDead ? downTilt * 4f : fallen ? downTilt : move.Traversing ? vaultLean : move.Sliding ? slideLean : -sideways * strafeLean;
         lean = Mathf.Lerp(lean, wantedLean, 1f - Mathf.Exp(-10f * dt));
 
         float step = Mathf.Cos(stride * Mathf.PI) * stepTilt * bobAmount;
 
         // Limping: every second step sinks, tips over and loses speed.
-        float hurt = health != null ? health.Hurt : 0f;
-        float limp = health != null ? health.Limp : 0f;
+        float hurt = health.Hurt;
+        float limp = health.Limp;
         bool badLeg = Mathf.FloorToInt(stride) % 2 == 1;
         float weight = badLeg && stepping && speed > 0.5f ? Mathf.Sin(Mathf.Repeat(stride, 1f) * Mathf.PI) * limp : 0f;
         LimpShare = 1f - weight * limpDrag;

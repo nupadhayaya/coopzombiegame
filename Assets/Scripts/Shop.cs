@@ -1,7 +1,7 @@
 using Unity.Netcode;
 using UnityEngine;
 
-// The Vend-O-Mortem. Stand next to it and press 1 to 4. The host checks the
+// The Vend-O-Mortem. Stand next to it and press 1 to 5. The host checks the
 // money, so two players can't spend the same dollars.
 [RequireComponent(typeof(NetworkObject))]
 public class Shop : NetworkBehaviour
@@ -13,6 +13,7 @@ public class Shop : NetworkBehaviour
     [SerializeField] int plankPrice = 30;
     [SerializeField] int plankCount = 3;
     [SerializeField] int gasPrice = 75;
+    [SerializeField] int bringBackPrice = 125;
     [SerializeField] float useDistance = 3f;
 
     string message = "";
@@ -38,6 +39,7 @@ public class Shop : NetworkBehaviour
         if (Input.GetKeyDown(KeyCode.Alpha2)) BuyMedkitRpc();
         if (Input.GetKeyDown(KeyCode.Alpha3)) BuyPlanksRpc();
         if (SellsGas && Input.GetKeyDown(KeyCode.Alpha4)) BuyGasRpc();
+        if (PlayerHealth.FirstDead() != null && Input.GetKeyDown(KeyCode.Alpha5)) BringBackRpc();
     }
 
     [Rpc(SendTo.Server)]
@@ -101,6 +103,30 @@ public class Shop : NetworkBehaviour
         Reply("There's your gas. Mind the floor.", buyer);
     }
 
+    [Rpc(SendTo.Server)]
+    void BringBackRpc(RpcParams rpcParams = default)
+    {
+        ulong buyer = rpcParams.Receive.SenderClientId;
+        PlayerHealth dead = PlayerHealth.FirstDead();
+        if (dead == null || !TryGetBuyer(buyer, out NetworkObject player) || !Pay(bringBackPrice, buyer)) return;
+
+        dead.BringBack(SpotBeside(player.transform.position));
+        Reply(dead.Name + " is back. No refunds.", buyer);
+    }
+
+    // Somewhere to stand next to the buyer, with a floor and no wall in the way.
+    static Vector3 SpotBeside(Vector3 buyer)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 spot = buyer + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * 1.3f + Vector3.up * 0.1f;
+            if (Physics.Linecast(buyer, spot, GameLayers.World, QueryTriggerInteraction.Ignore)) continue;
+            if (Physics.CheckCapsule(spot + Vector3.up * 0.5f, spot + Vector3.down * 0.4f, 0.45f, GameLayers.World, QueryTriggerInteraction.Ignore)) continue;
+            if (Physics.Raycast(spot, Vector3.down, 1.6f, GameLayers.World, QueryTriggerInteraction.Ignore)) return spot;
+        }
+        return buyer + Vector3.up * 0.1f;
+    }
+
     bool TryGetBuyer(ulong clientId, out NetworkObject player)
     {
         player = NetworkManager.ConnectedClients.TryGetValue(clientId, out NetworkClient client)
@@ -135,24 +161,27 @@ public class Shop : NetworkBehaviour
 
     NetworkObject LocalPlayer()
     {
-        return NetworkManager.LocalClient != null ? NetworkManager.LocalClient.PlayerObject : null;
+        return NetworkManager != null && NetworkManager.LocalClient != null ? NetworkManager.LocalClient.PlayerObject : null;
     }
 
     bool IsNear(NetworkObject player)
     {
-        return player != null && Vector3.Distance(player.transform.position, transform.position) <= useDistance;
+        return player != null && player.GetComponent<PlayerHealth>().IsUp
+            && Vector3.Distance(player.transform.position, transform.position) <= useDistance;
     }
 
     void OnGUI()
     {
-        if (!IsSpawned || !IsNear(LocalPlayer())) return;
+        if (JoinMenu.Paused || !IsSpawned || !IsNear(LocalPlayer())) return;
 
         string menu = "VEND-O-MORTEM\n"
             + "[1] " + ammoBullets + " bullets   $" + ammoPrice + "\n"
             + "[2] Medkit   $" + medkitPrice + "\n"
             + "[3] " + plankCount + " planks   $" + plankPrice
             + (SellsGas ? "\n[4] Gas can   $" + gasPrice : "");
+        PlayerHealth dead = PlayerHealth.FirstDead();
+        if (dead != null) menu += "\n[5] Bring back " + dead.Name + "   $" + bringBackPrice;
         if (Time.time < messageUntil) menu += "\n\n" + message;
-        GUI.Box(new Rect(Screen.width / 2f - 130, Screen.height * 0.6f, 260, 132), menu);
+        GUI.Box(new Rect(Screen.width / 2f - 130, Screen.height * 0.6f - 30, 260, 150), menu);
     }
-}
+}

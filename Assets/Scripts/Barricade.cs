@@ -170,6 +170,21 @@ public class Barricade : NetworkBehaviour
         return null;
     }
 
+    // True if a straight walk goes through boards.
+    public static bool Blocks(Vector3 from, Vector3 to)
+    {
+        foreach (Barricade barricade in All)
+        {
+            if (barricade.planks.Value <= 0) continue;
+            Vector3 a = barricade.transform.InverseTransformPoint(from);
+            Vector3 b = barricade.transform.InverseTransformPoint(to);
+            if (!OnThisFloor(a.y) || a.z > 0f == b.z > 0f) continue;
+            float x = Mathf.Lerp(a.x, b.x, a.z / (a.z - b.z));
+            if (Mathf.Abs(x) < barricade.width * 0.5f + 0.3f) return true;
+        }
+        return false;
+    }
+
     // Shows the opening in the Scene view, so it's easy to line up.
     void OnDrawGizmos()
     {

@@ -12,9 +12,16 @@ public class ZombieBody : NetworkBehaviour
 
     [SerializeField] float knockSpeed = 3f;
 
+    readonly NetworkVariable<int> look = new NetworkVariable<int>(-1);
+    BodyLooks looks;
+
     public override void OnNetworkSpawn()
     {
         All.Add(this);
+        looks = GetComponentInChildren<BodyLooks>(true);
+        look.OnValueChanged += OnLookChanged;
+        OnLookChanged(-1, look.Value);
+
         if (!IsServer || All.Count <= MaxBodies) return;
 
         ZombieBody oldest = All.Find(b => b != this && !b.GetComponent<CarryBox>().IsHeld);
@@ -24,11 +31,18 @@ public class ZombieBody : NetworkBehaviour
     public override void OnNetworkDespawn()
     {
         All.Remove(this);
+        look.OnValueChanged -= OnLookChanged;
     }
 
-    // Host only.
-    public void Knock(Vector3 direction)
+    void OnLookChanged(int before, int now)
     {
+        if (looks != null) looks.Wear(now);
+    }
+
+    // Host only. It looks like the zombie it was.
+    public void Knock(Vector3 direction, int zombieLook)
+    {
+        look.Value = zombieLook;
         Rigidbody body = GetComponent<Rigidbody>();
         body.linearVelocity = direction * knockSpeed + Vector3.up;
         body.angularVelocity = transform.right * -2f;

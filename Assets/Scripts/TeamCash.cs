@@ -41,7 +41,7 @@ public class TeamCash : NetworkBehaviour
 
     void OnGUI()
     {
-        if (IsSpawned)
+        if (IsSpawned && !JoinMenu.Paused)
             GUI.Box(new Rect(Screen.width / 2f - 60, 20, 120, 30), "Cash $" + cash.Value);
     }
-}
+}

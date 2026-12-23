@@ -43,6 +43,7 @@ public class Zombie : NetworkBehaviour
     float climbTimer;
     Vector3 climbFrom, climbTo;
     Barricade boards;       // what's in the way, if anything
+    float nextWanderAt;
 
     void Awake()
     {
@@ -89,8 +90,10 @@ public class Zombie : NetworkBehaviour
             nextDecisionAt = Time.time + timeBetweenDecisions;
             target = NearestPlayer();
             if (target != null && agent.isOnNavMesh) agent.SetDestination(PickDestination());
+            else if (target == null) Wander();
         }
 
+        if (target != null && !target.IsUp) target = null;
         boards = target != null ? Barricade.Between(transform.position, target.transform.position) : null;
         if (agent.isOnNavMesh) agent.isStopped = boards != null;
         if (target == null) return;
@@ -185,6 +188,19 @@ public class Zombie : NetworkBehaviour
         return NavMesh.Raycast(ground.position, spot, out NavMeshHit wall, NavMesh.AllAreas) ? wall.position : spot;
     }
 
+    // Nobody left standing, so drift off somewhere in a straight line.
+    void Wander()
+    {
+        if (Time.time < nextWanderAt || !agent.isOnNavMesh || agent.isOnOffMeshLink) return;
+        nextWanderAt = Time.time + Random.Range(2.5f, 5f);
+
+        Vector2 way = Random.insideUnitCircle.normalized * Random.Range(4f, 9f);
+        Vector3 spot = transform.position + new Vector3(way.x, 0f, way.y);
+        if (NavMesh.Raycast(transform.position, spot, out NavMeshHit wall, NavMesh.AllAreas)) spot = wall.position;
+        if (Barricade.Blocks(transform.position, spot)) agent.ResetPath();
+        else agent.SetDestination(spot);
+    }
+
     PlayerHealth NearestPlayer()
     {
         PlayerHealth nearest = null;
@@ -192,10 +208,12 @@ public class Zombie : NetworkBehaviour
         foreach (NetworkClient client in NetworkManager.ConnectedClientsList)
         {
             if (client.PlayerObject == null) continue;
+            PlayerHealth player = client.PlayerObject.GetComponent<PlayerHealth>();
+            if (!player.IsUp) continue;     // they lose interest once you're down
             float distance = (client.PlayerObject.transform.position - transform.position).sqrMagnitude;
             if (distance >= best) continue;
             best = distance;
-            nearest = client.PlayerObject.GetComponent<PlayerHealth>();
+            nearest = player;
         }
         return nearest;
     }
@@ -209,10 +227,11 @@ public class Zombie : NetworkBehaviour
         if (health > 0) return;
         NetworkObject body = NetworkManager.SpawnManager.InstantiateAndSpawn(bodyPrefab,
             position: transform.position + Vector3.up * 0.9f, rotation: transform.rotation);
-        body.GetComponent<ZombieBody>().Knock(direction);
+        BodyLooks looks = GetComponentInChildren<BodyLooks>(true);
+        body.GetComponent<ZombieBody>().Knock(direction, looks != null ? looks.Look : -1);
         NetworkObject.Despawn();
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetList() => Alive.Clear();
-}
+}

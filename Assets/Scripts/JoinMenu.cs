@@ -108,6 +108,9 @@ public class JoinMenu : MonoBehaviour
         ZombieBody.All.Clear();
         Barricade.All.Clear();
         PlankBag.All.Clear();
+        PlankPile.All.Clear();
+        GasCan.All.Clear();
+        PlayerHealth.All.Clear();
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
@@ -139,7 +142,11 @@ public class JoinMenu : MonoBehaviour
         if (GUILayout.Button("Create session")) Run(CreateSession);
         GUILayout.Space(6);
         joinCode = GUILayout.TextField(joinCode);
-        if (GUILayout.Button("Join with code")) Run(JoinSession);
+        if (GUILayout.Button("Join with code"))
+        {
+            if (joinCode.Trim().Length > 0) Run(JoinSession);
+            else status = "Type your friend's code in the box first.";
+        }
 
         GUILayout.Space(14);
         GUILayout.Label("This computer (testing)");
@@ -165,6 +172,11 @@ public class JoinMenu : MonoBehaviour
 
     void PauseMenu(NetworkManager net)
     {
+        // The rest of the screen text hides while this is open. This darkens the game.
+        GUI.color = new Color(0f, 0f, 0f, 0.6f);
+        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
         GUILayout.BeginArea(Centered(300, 320), GUI.skin.box);
         GUILayout.Label(session != null ? "MENU   Join code: " + session.Code : "MENU");
         GUILayout.Space(6);
@@ -174,10 +186,10 @@ public class JoinMenu : MonoBehaviour
         GUILayout.Label("WASD move, Shift sprint, C slide\n"
             + "Space jump and vault\n"
             + "Left click shoot, R reload\n"
-            + "E carry, hold right click to throw\n"
-            + "Hold F nail a plank or pour gas\n"
+            + "E carry or take planks, hold right click to throw\n"
+            + "Hold F nail, pour gas or help someone up\n"
             + "Hold T take a plank down\n"
-            + "1 to 4 buy at the shop");
+            + "1 to 5 buy at the shop");
         GUILayout.Label("The game keeps going while this is open.");
         GUILayout.EndArea();
     }
