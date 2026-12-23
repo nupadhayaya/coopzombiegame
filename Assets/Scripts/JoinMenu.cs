@@ -16,6 +16,9 @@ public class JoinMenu : MonoBehaviour
     // PlayerMove reads this, so clicking a button doesn't grab the mouse.
     public static bool Paused { get; private set; }
 
+    // The join code for friends, or empty when you're not online.
+    public static string Code { get; private set; } = "";
+
     // Survives reloading the scene, so the main menu can say what happened.
     static string notice = "";
 
@@ -37,6 +40,7 @@ public class JoinMenu : MonoBehaviour
 
     void Update()
     {
+        Code = session != null ? session.Code : "";
         NetworkManager net = NetworkManager.Singleton;
         if (net == null || leaving) return;
 
@@ -116,87 +120,46 @@ public class JoinMenu : MonoBehaviour
 
     void OnGUI()
     {
+        NetworkManager net = NetworkManager.Singleton;
+        RetroUI.Begin();
         if (leaving)
         {
-            GUI.Box(Centered(260, 40), "Leaving...");
+            RetroMenu.Connecting("PACKING UP", false);
             return;
         }
-
-        NetworkManager net = NetworkManager.Singleton;
         if (net == null) return;
 
         if (!net.IsListening) MainMenu(net);
-        else if (!InGame(net)) ConnectingMenu();
-        else if (Paused) PauseMenu(net);
-        else GUI.Box(new Rect(20, 20, 220, 26), session != null ? "Code " + session.Code + "   Esc: menu" : "Esc: menu");
+        else if (!InGame(net))
+        {
+            if (RetroMenu.Connecting("DIALING", !busy) == RetroMenu.Pick.Cancel) BackToMainMenu("");
+        }
+        else if (Paused)
+        {
+            RetroMenu.Pick pick = RetroMenu.Pause(Code, net.IsHost);
+            if (pick == RetroMenu.Pick.Resume) SetPaused(false);
+            else if (pick == RetroMenu.Pick.Leave) BackToMainMenu("");
+        }
     }
 
+    // RetroMenu draws it. This is what the buttons do.
     void MainMenu(NetworkManager net)
     {
-        GUILayout.BeginArea(Centered(300, 360), GUI.skin.box);
-        GUILayout.Label("LAST RESPONDERS");
-        GUILayout.Space(10);
+        int character = CrewAnimator.Chosen;
+        RetroMenu.Pick pick = RetroMenu.Main(ref joinCode, ref character, CrewAnimator.Names, CrewAnimator.About, status, busy, !Application.isEditor);
+        if (character != CrewAnimator.Chosen) CrewAnimator.Chosen = character;
 
-        GUI.enabled = !busy;
-        GUILayout.Label("Online");
-        if (GUILayout.Button("Create session")) Run(CreateSession);
-        GUILayout.Space(6);
-        joinCode = GUILayout.TextField(joinCode);
-        if (GUILayout.Button("Join with code"))
+        switch (pick)
         {
-            if (joinCode.Trim().Length > 0) Run(JoinSession);
-            else status = "Type your friend's code in the box first.";
+            case RetroMenu.Pick.HostOnline: Run(CreateSession); break;
+            case RetroMenu.Pick.JoinOnline:
+                if (joinCode.Trim().Length > 0) Run(JoinSession);
+                else status = "Type your friend's code in the box first.";
+                break;
+            case RetroMenu.Pick.HostHere: net.StartHost(); break;
+            case RetroMenu.Pick.JoinHere: joiningLocally = net.StartClient(); break;
+            case RetroMenu.Pick.Quit: Application.Quit(); break;
         }
-
-        GUILayout.Space(14);
-        GUILayout.Label("This computer (testing)");
-        if (GUILayout.Button("Host")) net.StartHost();
-        if (GUILayout.Button("Join")) joiningLocally = net.StartClient();
-        GUI.enabled = true;
-
-        // The Editor has its own stop button.
-        GUILayout.Space(14);
-        if (!Application.isEditor && GUILayout.Button("Quit")) Application.Quit();
-
-        GUILayout.Label(status);
-        GUILayout.EndArea();
-    }
-
-    void ConnectingMenu()
-    {
-        GUILayout.BeginArea(Centered(260, 70), GUI.skin.box);
-        GUILayout.Label("Connecting...");
-        if (!busy && GUILayout.Button("Cancel")) BackToMainMenu("");
-        GUILayout.EndArea();
-    }
-
-    void PauseMenu(NetworkManager net)
-    {
-        // The rest of the screen text hides while this is open. This darkens the game.
-        GUI.color = new Color(0f, 0f, 0f, 0.6f);
-        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-
-        GUILayout.BeginArea(Centered(300, 320), GUI.skin.box);
-        GUILayout.Label(session != null ? "MENU   Join code: " + session.Code : "MENU");
-        GUILayout.Space(6);
-        if (GUILayout.Button("Resume")) SetPaused(false);
-        if (GUILayout.Button(net.IsHost ? "End game for everyone" : "Leave game")) BackToMainMenu("");
-        GUILayout.Space(10);
-        GUILayout.Label("WASD move, Shift sprint, C slide\n"
-            + "Space jump and vault\n"
-            + "Left click shoot, R reload\n"
-            + "E carry or take planks, hold right click to throw\n"
-            + "Hold F nail, pour gas or help someone up\n"
-            + "Hold T take a plank down\n"
-            + "1 to 5 buy at the shop");
-        GUILayout.Label("The game keeps going while this is open.");
-        GUILayout.EndArea();
-    }
-
-    static Rect Centered(float width, float height)
-    {
-        return new Rect((Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height);
     }
 
     async void Run(Func<Task> action)

@@ -12,12 +12,15 @@ public class PlayerMove : NetworkBehaviour
     [SerializeField] float gravity = -20f;
     [SerializeField] float carrySpeed = 4.4f;
     [SerializeField] float crawlSpeed = 0.9f;       // when you're down
-    [SerializeField] float accelerate = 16f;        // lower feels heavier
-    [SerializeField] float brake = 20f;
-    [SerializeField] float sprintBuildUp = 5f;      // from running up to a sprint
+    [SerializeField] float accelerate = 26f;        // lower feels heavier
+    [SerializeField] float brake = 38f;             // higher stops sooner
+    [SerializeField] float sprintBuildUp = 8f;      // from running up to a sprint
+    [SerializeField] float turnGrip = 45f;          // how fast you stop drifting sideways after a turn
+    [SerializeField, Range(0f, 1f)] float turnKeep = 0.75f;     // share of your speed you take around a corner
     [SerializeField] float sidewaysSpeed = 0.9f;    // share of full speed
     [SerializeField] float backwardSpeed = 0.75f;
-    [SerializeField] float airAcceleration = 5f;   // low, so jumps keep their speed
+    [SerializeField] float aimingSpeed = 0.55f;     // share of full speed while you aim
+    [SerializeField] float airAcceleration = 8f;   // low, so jumps keep their speed
 
     [Header("Sprint (hold Left Shift)")]
     [SerializeField] float sprintSpeed = 7f;
@@ -39,20 +42,20 @@ public class PlayerMove : NetworkBehaviour
     [SerializeField] float hardLandingSpeedKept = 0.35f;
 
     [Header("Slide (tap C for a dash, hold C to keep sliding)")]
-    [SerializeField] float slidePeakSpeed = 7.5f;
+    [SerializeField] float slidePeakSpeed = 6f;
     [SerializeField] float slideAcceleration = 14f; // how hard the slide kicks off
-    [SerializeField] float slideStartFriction = 2.5f;
-    [SerializeField] float slideEndFriction = 7f;   // friction builds up to this
+    [SerializeField] float slideStartFriction = 3.5f;
+    [SerializeField] float slideEndFriction = 9f;   // friction builds up to this
     [SerializeField] float slideEndSpeed = 3f;      // slower than this, you stand up
     [SerializeField] float slideMinTime = 0.15f;    // shortest slide, from a quick tap
-    [SerializeField] float slideMaxTime = 1f;     // longest slide, however long you hold
+    [SerializeField] float slideMaxTime = 0.6f;   // longest slide, however long you hold
     [SerializeField] float slideCooldown = 0.8f;
-    [SerializeField] float slideSteering = 35f;     // degrees per second
+    [SerializeField] float slideSteering = 110f;    // degrees per second
 
     [Header("Getting up (quick after a tap, slow after a full slide)")]
     [SerializeField] float quickGetUpTime = 0.15f;
-    [SerializeField] float slowGetUpTime = 0.5f;
-    [SerializeField] float slowGetUpAcceleration = 8f;
+    [SerializeField] float slowGetUpTime = 0.3f;
+    [SerializeField] float slowGetUpAcceleration = 18f;
 
     [Header("Vault (Space, facing something low and thin)")]
     [SerializeField] float lowestObstacle = 0.45f;  // anything lower is just a step
@@ -72,6 +75,7 @@ public class PlayerMove : NetworkBehaviour
     [SerializeField] float maxThrowSpeed = 11f;
     [SerializeField] float fullThrowTime = 0.7f;
     float throwHeldAt = -1f;
+    float knockedUntil = -1f;
 
     CharacterController controller;
     CarryBox carried;
@@ -98,6 +102,7 @@ public class PlayerMove : NetworkBehaviour
 
     CameraFeel cameraFeel;
     PlayerHealth health;
+    Gun gun;
     bool wasGrounded = true;
 
     // While vaulting, we move the player along a path ourselves.
@@ -119,6 +124,7 @@ public class PlayerMove : NetworkBehaviour
     public bool IsCarrying => carried != null;
     public CarryBox Carried => carried;
     public float Tiredness => 1f - stamina;
+    public bool Tired => tired;
     public float SlideCameraTime => sliding || getUpTime <= 0f ? quickGetUpTime : getUpTime;
 
     void Awake()
@@ -126,6 +132,7 @@ public class PlayerMove : NetworkBehaviour
         controller = GetComponent<CharacterController>();
         if (!TryGetComponent(out cameraFeel)) cameraFeel = gameObject.AddComponent<CameraFeel>();
         health = GetComponent<PlayerHealth>();
+        gun = GetComponent<Gun>();
     }
 
     public override void OnNetworkSpawn()
@@ -135,6 +142,11 @@ public class PlayerMove : NetworkBehaviour
         playerCamera.enabled = IsOwner;
 
         if (!IsOwner) return;
+
+        // You hear from where you stand, not from the scene's own camera.
+        foreach (AudioListener ears in FindObjectsByType<AudioListener>()) ears.enabled = false;
+        if (!playerCamera.TryGetComponent(out AudioListener mine)) mine = playerCamera.gameObject.AddComponent<AudioListener>();
+        mine.enabled = true;
 
         GoToStart();
         SetCursorLocked(true);
@@ -172,7 +184,7 @@ public class PlayerMove : NetworkBehaviour
 
         if (Cursor.lockState == CursorLockMode.Locked) Look();
         Move();
-        if (JoinMenu.Paused || !health.IsUp) return;
+        if (JoinMenu.Paused || !health.IsUp || KnockedDown) return;
         if (Input.GetKeyDown(KeyCode.E)) ToggleCarry();
         UpdateThrow();
     }
@@ -202,7 +214,7 @@ public class PlayerMove : NetworkBehaviour
                       + transform.forward * Input.GetAxisRaw("Vertical");
         input = JoinMenu.Paused ? Vector3.zero : Vector3.ClampMagnitude(input, 1f);
 
-        if (health.IsDead || health.BeingHelped) input = Vector3.zero;
+        if (health.IsDead || health.BeingHelped || KnockedDown) input = Vector3.zero;
         if (sliding && !health.IsUp) EndSlide();
 
         airTime = controller.isGrounded ? 0f : airTime + Time.deltaTime;
@@ -223,7 +235,7 @@ public class PlayerMove : NetworkBehaviour
         Sprinting = UpdateSprint(input);
 
         // Space goes over something low in front of you. Otherwise it's a jump.
-        if (grounded && health.IsUp && carried == null && Input.GetKeyDown(KeyCode.Space) && TryStartVault(input)) return;
+        if (grounded && health.IsUp && !KnockedDown && carried == null && Input.GetKeyDown(KeyCode.Space) && TryStartVault(input)) return;
 
         if (!sliding && CanStartSlide(input, grounded)) StartSlide(input);
 
@@ -236,14 +248,15 @@ public class PlayerMove : NetworkBehaviour
             float topSpeed = carried != null ? carrySpeed : Sprinting ? sprintSpeed : runSpeed;
             if (tired) topSpeed *= tiredSpeed;
             topSpeed *= health.SpeedShare * cameraFeel.LimpShare; // slower the more hurt you are
+            if (gun != null) topSpeed *= Mathf.Lerp(1f, aimingSpeed, gun.Aiming);
             if (!health.IsUp) topSpeed = crawlSpeed;
             Vector3 wanted = input * (topSpeed * DirectionShare(input));
-            planarVelocity = Vector3.MoveTowards(planarVelocity, wanted, Acceleration(wanted, grounded) * Time.deltaTime);
+            planarVelocity = Steer(planarVelocity, wanted, grounded);
         }
 
         if (controller.isGrounded && verticalSpeed < 0f) verticalSpeed = -2f; // stay on the floor
 
-        if (grounded && !tired && health.IsUp && Input.GetKeyDown(KeyCode.Space))
+        if (grounded && !tired && health.IsUp && !KnockedDown && Input.GetKeyDown(KeyCode.Space))
         {
             Spend(jumpCost);
             if (sliding) EndSlide(); // jumping out of a slide keeps its speed
@@ -253,6 +266,37 @@ public class PlayerMove : NetworkBehaviour
 
         verticalSpeed += gravity * Time.deltaTime;
         controller.Move((planarVelocity + Vector3.up * verticalSpeed) * Time.deltaTime);
+    }
+
+    // Your feet grip the floor: speed in the old direction dies almost at once, and most
+    // of it goes into the new one. That's what lets you take a hallway corner.
+    Vector3 Steer(Vector3 speed, Vector3 wanted, bool grounded)
+    {
+        float change = Acceleration(wanted, grounded) * Time.deltaTime;
+        if (!grounded || KnockedDown || wanted.sqrMagnitude < 0.01f) return Vector3.MoveTowards(speed, wanted, change);
+
+        Vector3 way = wanted.normalized;
+        float along = Vector3.Dot(speed, way);
+        Vector3 drift = speed - way * along;
+        Vector3 left = Vector3.MoveTowards(drift, Vector3.zero, turnGrip * Time.deltaTime);
+        float top = wanted.magnitude;
+        if (along < top) along = Mathf.Min(top, along + (drift.magnitude - left.magnitude) * turnKeep);
+        along = Mathf.MoveTowards(along, top, along < 0f || along > top ? brake * Time.deltaTime : change);
+        return way * along + left;
+    }
+
+    // A Bloater went off next to you. You land on your back and slide a little.
+    public bool KnockedDown => Time.time < knockedUntil;
+
+    public void Knock(Vector3 push, float seconds)
+    {
+        if (sliding) EndSlide();
+        if (traversing) return;
+        DropCarried();
+        planarVelocity = push;
+        verticalSpeed = 2.5f;
+        knockedUntil = Time.time + seconds;
+        cameraFeel.Hit(20);
     }
 
     // People are slower sideways and backwards.
@@ -266,6 +310,7 @@ public class PlayerMove : NetworkBehaviour
 
     float Acceleration(Vector3 wanted, bool grounded)
     {
+        if (KnockedDown) return 9f;
         if (!grounded) return airAcceleration;
         if (Time.time < getUpUntil) return getUpAcceleration;
         if (wanted.sqrMagnitude < 0.01f) return brake;
@@ -368,6 +413,7 @@ public class PlayerMove : NetworkBehaviour
             && health.IsUp
             && !sliding
             && !tired
+            && (gun == null || gun.Aiming < 0.2f)
             && Vector3.Dot(input, transform.forward) > 0.3f; // forwards only
 
         if (sprinting)
@@ -417,7 +463,7 @@ public class PlayerMove : NetworkBehaviour
         Spend(slideCost);
 
         // Carry over your current speed, pointed where you're moving.
-        planarVelocity = input.normalized * Mathf.Max(planarVelocity.magnitude, slideEndSpeed);
+        planarVelocity = input.normalized * Mathf.Clamp(planarVelocity.magnitude, slideEndSpeed, slidePeakSpeed);
     }
 
     void Slide(Vector3 input, bool grounded)
@@ -524,19 +570,6 @@ public class PlayerMove : NetworkBehaviour
             return hit.collider.GetComponent<CarryBox>();
 
         return null;
-    }
-
-    void OnGUI()
-    {
-        if (JoinMenu.Paused || !IsSpawned || !IsOwner) return;
-
-        Rect bar = new Rect(20, Screen.height - 66, 140, 10);
-        GUI.color = new Color(0f, 0f, 0f, 0.5f);
-        GUI.DrawTexture(bar, Texture2D.whiteTexture);
-        GUI.color = tired ? Color.red : Color.cyan;
-        bar.width *= stamina;
-        GUI.DrawTexture(bar, Texture2D.whiteTexture);
-        GUI.color = Color.white;
     }
 
     static void SetCursorLocked(bool locked)

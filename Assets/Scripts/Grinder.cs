@@ -5,7 +5,7 @@ using UnityEngine;
 [RequireComponent(typeof(NetworkObject))]
 public class Grinder : NetworkBehaviour
 {
-    [SerializeField] int cashPerBody = 10;
+    [SerializeField] float payRate = 1f;    // times what the body is worth (ZombieKind.cash)
 
     // Unity runs this once, when you add the script to an object.
     void Reset()
@@ -26,9 +26,9 @@ public class Grinder : NetworkBehaviour
         ZombieBody body = other.GetComponentInParent<ZombieBody>();
         if (body == null || !body.IsSpawned) return;
 
+        int cash = Mathf.RoundToInt(body.Worth * payRate);
         body.NetworkObject.Despawn();
-        if (TeamCash.Instance != null) TeamCash.Instance.Add(cashPerBody);
-        
+        if (TeamCash.Instance != null) TeamCash.Instance.Add(cash);
     }
 
     [Rpc(SendTo.Everyone)]
@@ -49,4 +49,4 @@ public class Grinder : NetworkBehaviour
         patty.AddComponent<Rigidbody>().linearVelocity = transform.forward * 2f + Vector3.up * 3f;
         Destroy(patty, 8f);
     }
-}
+}

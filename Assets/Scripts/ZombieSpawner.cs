@@ -2,7 +2,8 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.AI;
 
-// Test controls, host only: Z spawns one zombie, X starts waves with a break
+// Decides what comes and when. Test controls, host only: Z spawns one zombie, a new
+// type each time. X starts waves with a break
 // between them, B keeps 30 alive for speed tests.
 public class ZombieSpawner : MonoBehaviour
 {
@@ -19,11 +20,21 @@ public class ZombieSpawner : MonoBehaviour
     [SerializeField] float waveSpawnGap = 0.8f;
     [SerializeField] float breakSeconds = 30f;          // time to haul bodies and shop
 
+    [Header("Who comes (chance out of 1, the rest are Shamblers)")]
+    [SerializeField] float crawlers = 0.12f;
+    [SerializeField] float runners = 0.22f;             // from wave 2
+    [SerializeField] float moreRunnersPerWave = 0.05f;
+    [SerializeField] float bloaters = 0.1f;             // from wave 3
+    [SerializeField] float howlers = 0.1f;              // from wave 3
+    [SerializeField] int mostBloaters = 2;              // alive at once
+    [SerializeField] int mostHowlers = 1;
+
     bool horde;
     bool waves;
     bool onBreak;
     int wave;
     int leftToSpawn;
+    ZombieType nextTest;
     int rushLeft;           // extra zombies on top of the wave
     float nextWaveAt;
     float nextSpawnAt;
@@ -45,7 +56,7 @@ public class ZombieSpawner : MonoBehaviour
             return;
         }
 
-        if (Input.GetKeyDown(KeyCode.Z)) SpawnOne();
+        if (Input.GetKeyDown(KeyCode.Z) && Spawn(nextTest)) nextTest = (ZombieType)(((int)nextTest + 1) % System.Enum.GetValues(typeof(ZombieType)).Length);
         if (Input.GetKeyDown(KeyCode.X)) SetWaves(!waves);
         if (Input.GetKeyDown(KeyCode.B)) SetHorde(!horde);
 
@@ -119,15 +130,36 @@ public class ZombieSpawner : MonoBehaviour
         }
     }
 
-    public bool SpawnOne()
+    public bool SpawnOne() => Spawn(Pick(horde ? 5 : wave));
+
+    // New types show up as the waves go on.
+    ZombieType Pick(int number)
+    {
+        float dice = Random.value;
+        if ((dice -= crawlers) < 0f) return ZombieType.Crawler;
+        if (number >= 2 && (dice -= runners + moreRunnersPerWave * Mathf.Min(number - 2, 5)) < 0f) return ZombieType.Runner;
+        if (number >= 3 && (dice -= bloaters) < 0f) return CountAlive(ZombieType.Bloater) < mostBloaters ? ZombieType.Bloater : ZombieType.Shambler;
+        if (number >= 3 && (dice -= howlers) < 0f) return CountAlive(ZombieType.Howler) < mostHowlers ? ZombieType.Howler : ZombieType.Shambler;
+        return ZombieType.Shambler;
+    }
+
+    static int CountAlive(ZombieType type)
+    {
+        int count = 0;
+        foreach (Zombie zombie in Zombie.Alive) if (zombie.Type == type) count++;
+        return count;
+    }
+
+    bool Spawn(ZombieType type)
     {
         for (int attempt = 0; attempt < 10; attempt++)
         {
             Vector3 point = SpawnSpot();
             if (!NavMesh.SamplePosition(point, out NavMeshHit hit, 3f, NavMesh.AllAreas)) continue;
 
-            NetworkManager.Singleton.SpawnManager.InstantiateAndSpawn(zombiePrefab,
-                position: hit.position, rotation: Quaternion.LookRotation(FlatDirection(transform.position - hit.position)));
+            NetworkObject made = Instantiate(zombiePrefab, hit.position, Quaternion.LookRotation(FlatDirection(transform.position - hit.position)));
+            made.GetComponent<Zombie>().Become(type);
+            made.Spawn();
             return true;
         }
         Debug.LogWarning("No walkable spot found to spawn a zombie.");
@@ -163,26 +195,32 @@ public class ZombieSpawner : MonoBehaviour
         worstResetAt = Time.unscaledTime + 2f;
     }
 
+    int announced;
+    float announcedAt = -10f;
+    bool testing = true;
+
     void OnGUI()
     {
         NetworkManager net = NetworkManager.Singleton;
-        if (JoinMenu.Paused || net == null || !net.IsListening) return;
+        if (JoinMenu.Paused || GasRun.GameOver || net == null || !net.IsListening) return;
+        RetroUI.Begin();
 
-        GUILayout.BeginArea(new Rect(Screen.width - 260, 20, 240, 150), GUI.skin.box);
-        GUILayout.Label("Zombies " + Zombie.Alive.Count + "   Bodies " + ZombieBody.All.Count);
-        GUILayout.Label("FPS " + Mathf.RoundToInt(1f / Mathf.Max(smoothedFrame, 0.0001f))
-            + "   lowest " + Mathf.RoundToInt(1f / Mathf.Max(shownWorstFrame, 0.0001f)));
-        if (net.IsServer)
+        if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.F3) testing = !testing;
+        if (testing)
         {
-            GUILayout.Label("Z: spawn one zombie");
-            GUILayout.Label("X: waves " + (waves ? "(ON)" : "(off)"));
-            GUILayout.Label("B: 30-zombie test " + (horde ? "(ON)" : "(off)"));
+            string counts = "Zombies " + Zombie.Alive.Count + "  Bodies " + ZombieBody.All.Count;
+            string speed = "FPS " + Mathf.RoundToInt(1f / Mathf.Max(smoothedFrame, 0.0001f)) + "  lowest " + Mathf.RoundToInt(1f / Mathf.Max(shownWorstFrame, 0.0001f));
+            RetroHud.Testing(net.IsServer
+                ? new[] { counts, speed, "Z: spawn a " + nextTest, "X: waves " + (waves ? "ON" : "off"), "B: 30-zombie test " + (horde ? "ON" : "off"), "F3: hide this" }
+                : new[] { counts, speed, "F3: hide this" });
         }
-        GUILayout.EndArea();
 
-        if (net.IsServer && waves)
-            GUI.Box(new Rect(Screen.width / 2f - 130, 55, 260, 26), onBreak
-                ? "Clear! Next wave in " + Mathf.CeilToInt(Mathf.Max(0f, nextWaveAt - Time.time))
-                : "Wave " + wave + "   " + (Zombie.Alive.Count + leftToSpawn) + " left");
+        if (!net.IsServer || !waves) return;
+        if (!onBreak && wave != announced)
+        {
+            announced = wave;
+            announcedAt = Time.time;
+        }
+        RetroHud.Wave(wave, Zombie.Alive.Count + leftToSpawn, onBreak ? Mathf.CeilToInt(Mathf.Max(0f, nextWaveAt - Time.time)) : -1, Time.time - announcedAt);
     }
 }

@@ -39,9 +39,19 @@ public class TeamCash : NetworkBehaviour
         return true;
     }
 
+    int shown = -1, gained;
+    float changedAt = -10f;
+
     void OnGUI()
     {
-        if (IsSpawned && !JoinMenu.Paused)
-            GUI.Box(new Rect(Screen.width / 2f - 60, 20, 120, 30), "Cash $" + cash.Value);
+        if (!IsSpawned || JoinMenu.Paused || GasRun.GameOver) return;
+        if (cash.Value != shown)
+        {
+            gained = shown < 0 ? 0 : cash.Value - shown;
+            shown = cash.Value;
+            changedAt = Time.time;
+        }
+        RetroUI.Begin();
+        RetroHud.Cash(cash.Value, gained, Time.time - changedAt);
     }
-}
+}

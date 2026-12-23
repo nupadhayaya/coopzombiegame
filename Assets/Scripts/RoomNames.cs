@@ -29,12 +29,21 @@ public class RoomNames : MonoBehaviour
         return "";
     }
 
+    string room = "";
+    float enteredAt;
+
     void OnGUI()
     {
         NetworkManager net = NetworkManager.Singleton;
-        if (JoinMenu.Paused || net == null || net.LocalClient == null || net.LocalClient.PlayerObject == null) return;
+        if (JoinMenu.Paused || GasRun.GameOver || net == null || net.LocalClient == null || net.LocalClient.PlayerObject == null) return;
 
-        string name = At(net.LocalClient.PlayerObject.transform.position);
-        if (name.Length > 0) GUI.Box(new Rect(Screen.width / 2f - 90, Screen.height - 50, 180, 30), name);
+        string now = At(net.LocalClient.PlayerObject.transform.position);
+        if (now != room)
+        {
+            room = now;
+            enteredAt = Time.time;
+        }
+        RetroUI.Begin();
+        RetroHud.Room(room, Time.time - enteredAt);
     }
 }

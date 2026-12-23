@@ -29,6 +29,8 @@ public class PlankBag : NetworkBehaviour
     float hostReadyAt;
 
     public bool IsFull => count.Value >= maxPlanks;
+    public int Count => count.Value;
+    public int Most => maxPlanks;
     public bool Busy => heldKey != KeyCode.None;
 
     void Awake()
@@ -161,28 +163,21 @@ public class PlankBag : NetworkBehaviour
 
     void OnGUI()
     {
-        if (JoinMenu.Paused || !IsSpawned || !IsOwner) return;
-        GUI.Box(new Rect(20, Screen.height - 104, 140, 30), "Planks " + count.Value + " / " + maxPlanks);
+        if (JoinMenu.Paused || GasRun.GameOver || !IsSpawned || !IsOwner || !health.IsUp) return;
+        RetroUI.Begin();
         if (pile != null)
-            GUI.Box(new Rect(Screen.width / 2f - 100, Screen.height * 0.5f + 24f, 200, 26),
-                IsFull ? "You can't carry more planks" : "E: take " + Mathf.Min(pile.Left, maxPlanks - count.Value) + (pile.Left == 1 ? " plank" : " planks"));
-        if (near == null || !health.IsUp) return;
+            RetroUI.Prompt(IsFull ? "You can't carry more planks" : "[E] take " + Mathf.Min(pile.Left, maxPlanks - count.Value) + (pile.Left == 1 ? " plank" : " planks"), RetroUI.Bone);
+        if (near == null) return;
 
         string text = "Boards " + near.Planks + " / " + near.MaxPlanks;
         if (move.IsCarrying) text += "\nPut that down first";
         else if (!near.IsFull && count.Value > 0 && !near.IsClear()) text += "\nStep out of the doorway";
         else
         {
-            if (!near.IsFull) text += count.Value > 0 ? "\nHold F to nail a plank" : "\nNo planks. Search the house or buy some.";
-            if (near.Planks > 0 && !IsFull) text += "\nHold T to take one down";
+            if (!near.IsFull) text += count.Value > 0 ? "\nHold [F] to nail a plank" : "\nNo planks. Search the house or buy some.";
+            if (near.Planks > 0 && !IsFull) text += "\nHold [T] to take one down";
         }
-
-        Rect box = new Rect(Screen.width / 2f - 120, Screen.height * 0.6f + 122f, 240, 62);
-        GUI.Box(box, text);
-        if (!Busy) return;
-        GUI.color = heldKey == KeyCode.F ? Color.yellow : Color.red;
-        GUI.DrawTexture(new Rect(box.x, box.yMax + 4, box.width * progress, 6), Texture2D.whiteTexture);
-        GUI.color = Color.white;
+        RetroUI.Prompt(text, Busy ? heldKey == KeyCode.F ? RetroUI.Yellow : RetroUI.Red : RetroUI.Bone, Busy ? Mathf.Max(progress, 0.01f) : 0f);
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

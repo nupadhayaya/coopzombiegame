@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &4382476356396421671
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7655930505179783253}
+  - component: {fileID: 8883736770520937826}
+  m_Layer: 0
+  m_Name: Effects
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7655930505179783253
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4382476356396421671}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &8883736770520937826
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4382476356396421671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6a5ec1bd847939748ab276dad6b168c7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Effects
+  gore: 1
+  mostSplats: 90
+  mostLimbs: 12
+  limbSeconds: 25
+  splats:
+  - {fileID: 2100000, guid: 737c12cc5b5495c438301800c70cc128, type: 2}
+  - {fileID: 2100000, guid: 7d890611e87977d4aa11656b5148c7ce, type: 2}
+  - {fileID: 2100000, guid: 4b7a0cdc5b19448488ecca964e0a272c, type: 2}
+  drop: {fileID: 2100000, guid: 8aeef647ebbb72147b1154b94595698b, type: 2}
+  wound: {fileID: 2100000, guid: 7d490866f68eede48b66e5319fc52acd, type: 2}
+  exitWound: {fileID: 2100000, guid: 00be3070a265d5646a65eaeb5b85a967, type: 2}
+  bulletHole: {fileID: 2100000, guid: a19e7e632f8caa347b8470f9ccc06aaa, type: 2}
+  flash: {fileID: 2100000, guid: 3a5080f6d5448de4e929f9847dffc937, type: 2}
+  chunk: {fileID: -2432090755550338912, guid: 3d489e537ab3ce145a0fdf7b1fa46836, type: 3}
+  chunkPaint: {fileID: 2100000, guid: a7633a86785fddf459e19649813ff7a2, type: 2}
+  casing: {fileID: -2432090755550338912, guid: 8a5dfb91a6285ff4783ae28369ec1e3c, type: 3}
+  casingPaint: {fileID: 2100000, guid: f2a4c97b61b7fec42bc7a7a4b1a58e35, type: 2}
+  howl: {fileID: 8300000, guid: c12a596a9ccddc54e985c9954df9cdf3, type: 3}
+  pop: {fileID: 8300000, guid: f6c718a61c1142b4886af2db0412f566, type: 3}

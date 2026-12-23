@@ -172,16 +172,18 @@ public class Shop : NetworkBehaviour
 
     void OnGUI()
     {
-        if (JoinMenu.Paused || !IsSpawned || !IsNear(LocalPlayer())) return;
+        if (JoinMenu.Paused || GasRun.GameOver || !IsSpawned || !IsNear(LocalPlayer())) return;
+        RetroUI.Begin();
 
-        string menu = "VEND-O-MORTEM\n"
-            + "[1] " + ammoBullets + " bullets   $" + ammoPrice + "\n"
-            + "[2] Medkit   $" + medkitPrice + "\n"
-            + "[3] " + plankCount + " planks   $" + plankPrice
-            + (SellsGas ? "\n[4] Gas can   $" + gasPrice : "");
+        var rows = new System.Collections.Generic.List<string>
+        {
+            "1|" + ammoBullets + " bullets|" + ammoPrice,
+            "2|Medkit|" + medkitPrice,
+            "3|" + plankCount + " planks|" + plankPrice
+        };
+        if (SellsGas) rows.Add("4|Gas can|" + gasPrice);
         PlayerHealth dead = PlayerHealth.FirstDead();
-        if (dead != null) menu += "\n[5] Bring back " + dead.Name + "   $" + bringBackPrice;
-        if (Time.time < messageUntil) menu += "\n\n" + message;
-        GUI.Box(new Rect(Screen.width / 2f - 130, Screen.height * 0.6f - 30, 260, 150), menu);
+        if (dead != null) rows.Add("5|Bring back " + dead.Name.Split(' ')[0] + "|" + bringBackPrice);
+        RetroHud.Vending(rows.ToArray(), TeamCash.Instance != null ? TeamCash.Instance.Amount : 0, Time.time < messageUntil ? message : "");
     }
-}
+}

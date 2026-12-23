@@ -1,8 +1,9 @@
 using Unity.Netcode;
 using UnityEngine;
 
-// Left click shoots, R reloads. With no bullets left, left click hits with the gun. The shooter's own screen decides what was hit, so
-// aiming feels right with lag. The host checks the shot and applies the damage.
+// Left click shoots, right click aims, R reloads. With no bullets left, left click hits
+// with the gun. The shooter's own screen decides what was hit, so aiming feels right with
+// lag. The host checks the shot and applies the damage.
 public class Gun : NetworkBehaviour
 {
     [SerializeField] Camera aimCamera;
@@ -11,11 +12,15 @@ public class Gun : NetworkBehaviour
 
     [Header("Pistol (design doc 7.3)")]
     [SerializeField] int damage = 25;
-    [SerializeField] int headshotMultiplier = 2;
     [SerializeField] float range = 60f;
     [SerializeField] float timeBetweenShots = 0.18f;
     [SerializeField] int magazineSize = 12;
     [SerializeField] float reloadTime = 1.2f;
+
+    [Header("Aiming (hold right click)")]
+    [SerializeField] float aimSeconds = 0.16f;
+    [SerializeField] float viewKick = 1.3f;         // degrees the view jumps with each shot
+    [SerializeField] float aimedViewKick = 0.8f;
 
     [Header("Spare bullets")]
     [SerializeField] int startingSpare = 24;
@@ -37,6 +42,18 @@ public class Gun : NetworkBehaviour
     float hostNextShotAt;
     PlankBag planks;
     PlayerHealth health;
+    PlayerMove move;
+    CameraFeel cameraFeel;
+    CrewAnimator crew;      // the character others see
+    GunView view;           // your own hands
+
+    public float Aiming { get; private set; }       // 0 to 1
+    public bool Reloading => reloadDoneAt > 0f;
+    public float ReloadShare => Reloading ? Mathf.Clamp01(1f - (reloadDoneAt - Time.time) / reloadTime) : 0f;
+    public bool IsEmpty => ammo == 0;
+
+    // The hands move the gun, so they say where the end of it is.
+    public void MuzzleIsAt(Vector3 place) => muzzle.position = place;
 
     public override void OnNetworkSpawn()
     {
@@ -45,6 +62,10 @@ public class Gun : NetworkBehaviour
         tracer.enabled = false;
         planks = GetComponent<PlankBag>();
         health = GetComponent<PlayerHealth>();
+        move = GetComponent<PlayerMove>();
+        cameraFeel = GetComponent<CameraFeel>();
+        crew = GetComponent<CrewAnimator>();
+        view = GetComponentInChildren<GunView>(true);
     }
 
     void Update()
@@ -67,11 +88,12 @@ public class Gun : NetworkBehaviour
         {
             reloadDoneAt = Time.time + reloadTime;
             reloading = true;
+            ReloadRpc();
         }
 
         // The click that grabs the mouse shouldn't also fire.
         bool locked = Cursor.lockState == CursorLockMode.Locked;
-        bool handsFull = !health.IsUp || ReviveHands.Busy || GasRun.HandsBusy  // down, helping someone or pouring gas
+        bool handsFull = !health.IsUp || move.KnockedDown || ReviveHands.Busy || GasRun.HandsBusy  // down, helping someone or pouring gas
             || planks != null && planks.Busy;                                  // or nailing a plank
         if (locked && cursorWasLocked && !reloading && !handsFull && Input.GetMouseButtonDown(0) && Time.time >= nextShotAt)
         {
@@ -79,6 +101,9 @@ public class Gun : NetworkBehaviour
             else Whip();
         }
         cursorWasLocked = locked;
+
+        bool aim = locked && !reloading && !handsFull && !move.IsCarrying && !move.Traversing && Input.GetMouseButton(1);
+        Aiming = Mathf.MoveTowards(Aiming, aim ? 1f : 0f, Time.deltaTime / aimSeconds);
     }
 
     void Shoot()
@@ -88,38 +113,51 @@ public class Gun : NetworkBehaviour
 
         Transform cam = aimCamera.transform;
         Vector3 end = cam.position + cam.forward * range;
+        float reach = range;
 
-        if (Physics.Raycast(cam.position, cam.forward, out RaycastHit hit, range,
-                GameLayers.ShotMask, QueryTriggerInteraction.Ignore))
+        // Bodies on the floor bleed too, but they don't stop a bullet meant for something behind them.
+        bool wall = Physics.Raycast(cam.position, cam.forward, out RaycastHit hit, range, GameLayers.World, QueryTriggerInteraction.Ignore);
+        if (wall)
         {
+            reach = hit.distance;
             end = hit.point;
-            Zombie zombie = hit.collider.GetComponentInParent<Zombie>();
-            if (zombie != null && zombie.IsSpawned)
-            {
-                lastHitWasHead = zombie.IsHead(hit.collider);
-                hitMarkerUntil = Time.time + 0.12f;
-                HitZombieRpc(zombie.NetworkObject, lastHitWasHead, false, cam.forward);
-            }
         }
 
+        Zombie zombie = BodyHits.Cast(cam.position, cam.forward, reach, 0f, out Bone part, out Vector3 point);
+        if (zombie != null && zombie.IsSpawned)
+        {
+            end = point;
+            lastHitWasHead = part == Bone.Head;
+            hitMarkerUntil = Time.time + 0.12f;
+            zombie.ShowHit(part, point, cam.forward, false);
+            HitZombieRpc(zombie.NetworkObject, (byte)part, zombie.Looks.Bones[(int)part].InverseTransformPoint(point), false, cam.forward);
+        }
+        else if (Physics.Raycast(cam.position, cam.forward, out RaycastHit corpse, reach, 1 << GameLayers.Body, QueryTriggerInteraction.Ignore)
+            && corpse.collider.TryGetComponent(out ZombieBody _)) Effects.Blood(corpse.point, cam.forward, 0.8f);
+        else if (wall) Effects.BulletHole(hit);
+
         ShowTracer(end);
+        if (view != null) view.Fire();
+        if (crew != null) crew.Fire();
+        if (cameraFeel != null) cameraFeel.Kick(Mathf.Lerp(viewKick, aimedViewKick, Aiming));
         ShotFiredRpc(end);
     }
 
     void Whip()
     {
         nextShotAt = Time.time + timeBetweenWhips;
+        if (view != null) view.Whip();
 
         Transform cam = aimCamera.transform;
-        if (!Physics.SphereCast(cam.position, 0.25f, cam.forward, out RaycastHit hit, whipRange,
-                GameLayers.ShotMask, QueryTriggerInteraction.Ignore)) return;
-
-        Zombie zombie = hit.collider.GetComponentInParent<Zombie>();
+        float reach = Physics.Raycast(cam.position, cam.forward, out RaycastHit wall, whipRange, GameLayers.World, QueryTriggerInteraction.Ignore)
+            ? wall.distance : whipRange;
+        Zombie zombie = BodyHits.Cast(cam.position, cam.forward, reach, 0.2f, out Bone part, out Vector3 point);
         if (zombie == null || !zombie.IsSpawned) return;
 
         lastHitWasHead = false;
         hitMarkerUntil = Time.time + 0.12f;
-        HitZombieRpc(zombie.NetworkObject, false, true, cam.forward);
+        zombie.ShowHit(part, point, cam.forward, true);
+        HitZombieRpc(zombie.NetworkObject, (byte)part, zombie.Looks.Bones[(int)part].InverseTransformPoint(point), true, cam.forward);
     }
 
     public bool IsFullOfAmmo => spare >= maxSpare;
@@ -141,7 +179,7 @@ public class Gun : NetworkBehaviour
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
-    void HitZombieRpc(NetworkObjectReference target, bool headshot, bool whip, Vector3 direction)
+    void HitZombieRpc(NetworkObjectReference target, byte part, Vector3 spot, bool whip, Vector3 direction)
     {
         // Allow some slack, because lag can bunch shots together.
         if (Time.time < hostNextShotAt) return;
@@ -151,14 +189,21 @@ public class Gun : NetworkBehaviour
         if (!networkObject.TryGetComponent(out Zombie zombie)) return;
         if (Vector3.Distance(transform.position, zombie.transform.position) > (whip ? whipRange : range) + 3f) return;
 
-        int amount = whip ? whipDamage : headshot ? damage * headshotMultiplier : damage;
-        zombie.TakeDamage(amount, direction.normalized);
+        if (part >= BodyRig.Bones) return;
+        zombie.TakeHit((Bone)part, whip ? whipDamage : damage, Vector3.ClampMagnitude(spot, 1f), direction.normalized, whip, OwnerClientId);
     }
 
     [Rpc(SendTo.NotMe, InvokePermission = RpcInvokePermission.Owner)]
     void ShotFiredRpc(Vector3 end)
     {
         ShowTracer(end);
+        if (crew != null) crew.Fire();
+    }
+
+    [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
+    void ReloadRpc()
+    {
+        if (crew != null) crew.Reload(reloadTime);
     }
 
     void ShowTracer(Vector3 end)
@@ -171,16 +216,9 @@ public class Gun : NetworkBehaviour
 
     void OnGUI()
     {
-        if (JoinMenu.Paused || !IsSpawned || !IsOwner) return;
-
-        bool hit = Time.time < hitMarkerUntil;
-        GUI.color = !hit ? Color.white : lastHitWasHead ? Color.red : Color.yellow;
-        float size = hit ? 10f : 5f;
-        GUI.DrawTexture(new Rect((Screen.width - size) / 2f, (Screen.height - size) / 2f, size, size),
-            Texture2D.whiteTexture);
-        GUI.color = Color.white;
-
-        string label = reloadDoneAt > 0f ? "Reloading..." : ammo + spare == 0 ? "OUT (click to hit)" : "Ammo " + ammo + " / " + spare;
-        GUI.Box(new Rect(Screen.width - 160, Screen.height - 50, 140, 30), label);
+        if (JoinMenu.Paused || GasRun.GameOver || !IsSpawned || !IsOwner || health.IsDead) return;
+        RetroUI.Begin();
+        if (health.IsUp) RetroHud.Crosshair(Mathf.Clamp01(move.Velocity.magnitude / 7f), Aiming, hitMarkerUntil - Time.time, lastHitWasHead);
+        RetroHud.Ammo(ammo, magazineSize, spare, Reloading ? Mathf.Max(ReloadShare, 0.01f) : 0f);
     }
-}
+}

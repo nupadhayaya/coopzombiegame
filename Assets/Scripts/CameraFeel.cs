@@ -27,6 +27,9 @@ public class CameraFeel : MonoBehaviour
     [SerializeField] float sprintFov = 4f;
     [SerializeField] float slideFov = 5f;
 
+    [Header("Shooting")]
+    [SerializeField] float aimFov = -13f;           // zooms in a little when you aim
+
     [Header("Landing")]
     [SerializeField] float landingKick = 0.24f;
     [SerializeField] float stiffness = 130f;
@@ -62,7 +65,9 @@ public class CameraFeel : MonoBehaviour
     float dip;
     float dipSpeed;
     float shake;            // 0 to 1
+    float kick, kickSpeed;  // degrees, from shooting
     PlayerHealth health;
+    Gun gun;
     int watching;
 
     // PlayerMove slows down by this much on each step of the bad leg.
@@ -72,6 +77,7 @@ public class CameraFeel : MonoBehaviour
     {
         move = GetComponent<PlayerMove>();
         health = GetComponent<PlayerHealth>();
+        gun = GetComponent<Gun>();
         view = move.View.transform;
         restPosition = view.localPosition;
         baseFov = move.View.fieldOfView;
@@ -83,11 +89,20 @@ public class CameraFeel : MonoBehaviour
         dipSpeed -= Mathf.Clamp(speed, 0f, 14f) * landingKick;
     }
 
+    // Called for each shot. The view jumps up and settles back, so fast shots climb.
+    public void Kick(float degrees)
+    {
+        kick += degrees * 0.55f;
+        kickSpeed += degrees * 14f;
+    }
+
     // Called when something hurts you. Hits close together add up.
     public void Hit(int damage)
     {
         shake = Mathf.Clamp01(shake + 0.25f + damage / 40f);
     }
+
+    public void Shake(float amount) => shake = Mathf.Max(shake, amount);
 
     // The dead look over a teammate's shoulder. False if nobody is left to watch.
     bool WatchTeammate()
@@ -119,7 +134,7 @@ public class CameraFeel : MonoBehaviour
         if (health.IsDead && WatchTeammate()) return;
 
         // Falling over and getting back up take a moment.
-        bool fallen = !health.IsUp;
+        bool fallen = !health.IsUp || move.KnockedDown;
         drop = Mathf.MoveTowards(drop, fallen ? downDrop : move.Sliding ? SlideDrop : 0f,
             (fallen || drop > SlideDrop ? 2.4f : SlideDrop / Mathf.Max(move.SlideCameraTime, 0.01f)) * dt);
 
@@ -152,6 +167,9 @@ public class CameraFeel : MonoBehaviour
         up -= weight * limpDip;
         step += weight * limpTilt + Wobble(1f, 3f) * tremble * hurt * hurt;
 
+        kickSpeed += (-210f * kick - 24f * kickSpeed) * dt;
+        kick = Mathf.Clamp(kick + kickSpeed * dt, -1f, 9f);
+
         // A hit knocks the view around, then settles.
         shake = Mathf.MoveTowards(shake, 0f, hitFade * dt);
         float jolt = shake * Mathf.Sqrt(shake) * strength;
@@ -159,9 +177,10 @@ public class CameraFeel : MonoBehaviour
         Vector3 push = new Vector3(Wobble(5f, 22f), Wobble(6f, 22f), 0f) * (hitPush * jolt);
 
         float wantedFov = move.Sliding ? slideFov : move.Sprinting && speed > 6f ? sprintFov : 0f;
-        move.View.fieldOfView = Mathf.Lerp(move.View.fieldOfView, baseFov + wantedFov * strength, 1f - Mathf.Exp(-7f * dt));
+        if (gun != null) wantedFov = Mathf.Lerp(wantedFov, aimFov / Mathf.Max(strength, 0.01f), gun.Aiming);
+        move.View.fieldOfView = Mathf.Lerp(move.View.fieldOfView, baseFov + wantedFov * strength, 1f - Mathf.Exp(-(gun != null && gun.Aiming > 0f ? 16f : 7f) * dt));
 
         view.localPosition = restPosition + new Vector3(side * strength, (up + dip) * strength - drop, 0f) + push;
-        view.localRotation = Quaternion.Euler(move.Pitch + knock.x, knock.y, (lean + step) * strength + knock.z);
+        view.localRotation = Quaternion.Euler(move.Pitch + knock.x - kick, knock.y, (lean + step) * strength + knock.z);
     }
 }

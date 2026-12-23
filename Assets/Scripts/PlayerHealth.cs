@@ -28,10 +28,6 @@ public class PlayerHealth : NetworkBehaviour
     [SerializeField] float safeSeconds = 2.5f;          // nothing hurts you right after you get up
     [SerializeField] float helpDistance = 2.2f;
 
-    [Header("Looks")]
-    [SerializeField] Transform model;                   // what falls over. Empty uses the capsule.
-    [SerializeField] float lieDown = 0.5f;              // how far the middle of it drops
-
     readonly NetworkVariable<int> health = new NetworkVariable<int>();
     readonly NetworkVariable<Life> life = new NetworkVariable<Life>();
     readonly NetworkVariable<double> bleedOutAt = new NetworkVariable<double>();
@@ -44,7 +40,7 @@ public class PlayerHealth : NetworkBehaviour
 
     public int Current => health.Value;
     public bool IsFull => health.Value >= maxHealth;
-    public string Name => "Player " + (OwnerClientId + 1);
+    public string Name => crew != null && crew.Character >= 0 ? CrewAnimator.Names[crew.Character] : "Player " + (OwnerClientId + 1);
 
     public bool IsUp => life.Value == Life.Up;
     public bool IsDown => life.Value == Life.Down;
@@ -68,6 +64,7 @@ public class PlayerHealth : NetworkBehaviour
     double Now => NetworkManager.ServerTime.Time;
 
     PlayerMove move;
+    CrewAnimator crew;
     DamageScreen screen;
     CameraFeel cameraFeel;
     float flash;
@@ -75,7 +72,7 @@ public class PlayerHealth : NetworkBehaviour
     void Awake()
     {
         move = GetComponent<PlayerMove>();
-        if (model == null) model = MakeModel();
+        crew = GetComponent<CrewAnimator>();
     }
 
     public override void OnNetworkSpawn()
@@ -83,7 +80,6 @@ public class PlayerHealth : NetworkBehaviour
         All.Add(this);
         if (IsServer) health.Value = maxHealth;
         life.OnValueChanged += OnLifeChanged;
-        ShowLife();
         if (!IsOwner) return;
 
         cameraFeel = GetComponent<CameraFeel>();
@@ -113,35 +109,10 @@ public class PlayerHealth : NetworkBehaviour
     // On every screen.
     void OnLifeChanged(Life before, Life now)
     {
-        ShowLife();
+        if (crew != null) crew.Fall();
         if (!IsOwner) return;
         if (now != Life.Up) move.DropCarried();
         if (now == Life.Dead) screen.Died();
-    }
-
-    // Flat on the ground, with the gun put away, unless you're up.
-    void ShowLife()
-    {
-        if (model != null)
-        {
-            model.localPosition = IsUp ? Vector3.zero : Vector3.down * lieDown;
-            model.localRotation = IsUp ? Quaternion.identity : Quaternion.Euler(90f, 0f, 0f);
-        }
-        foreach (MeshRenderer held in move.View.GetComponentsInChildren<MeshRenderer>(true)) held.enabled = IsUp;
-    }
-
-    // The capsule sits on the player itself, which has to stay upright. So this
-    // moves it to a child that can fall over.
-    Transform MakeModel()
-    {
-        if (!TryGetComponent(out MeshRenderer capsule) || !TryGetComponent(out MeshFilter shape)) return null;
-
-        GameObject copy = new GameObject("Model") { layer = gameObject.layer };
-        copy.transform.SetParent(transform, false);
-        copy.AddComponent<MeshFilter>().sharedMesh = shape.sharedMesh;
-        copy.AddComponent<MeshRenderer>().sharedMaterials = capsule.sharedMaterials;
-        capsule.enabled = false;
-        return copy.transform;
     }
 
     void Update()
@@ -283,6 +254,18 @@ public class PlayerHealth : NetworkBehaviour
         move.GoTo(place);
     }
 
+    // Host only. Throws you off your feet for a moment.
+    public void KnockDown(Vector3 push, float seconds) => KnockDownRpc(push, seconds);
+
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    void KnockDownRpc(Vector3 push, float seconds) => move.Knock(push, seconds);
+
+    // Shakes your view without hurting you. 0 to 1.
+    public void Rattle(float amount)
+    {
+        if (cameraFeel != null) cameraFeel.Shake(amount);
+    }
+
     // Host only.
     public void Heal(int amount)
     {
@@ -291,19 +274,17 @@ public class PlayerHealth : NetworkBehaviour
 
     void OnGUI()
     {
-        if (JoinMenu.Paused || !IsSpawned || !IsOwner) return;
+        if (JoinMenu.Paused || GasRun.GameOver || !IsSpawned || !IsOwner) return;
+        RetroUI.Begin();
 
-        // The bar goes from green to red, and flashes white when you're hit.
-        // While you're down it shows how long you have left.
-        float share = IsDown && !BeingHelped ? BleedLeft / bleedSeconds : IsDown ? HelpProgress : Share;
-        string text = IsDead ? "Dead" : !IsDown ? "Health " + health.Value : BeingHelped ? "Getting up" : "Down " + Mathf.CeilToInt(BleedLeft);
-        Rect box = new Rect(20, Screen.height - 50, 140, 30);
-        GUI.Box(box, GUIContent.none);
-        Color fill = Color.Lerp(new Color(0.65f, 0.1f, 0.08f), new Color(0.3f, 0.5f, 0.25f), Mathf.InverseLerp(0.2f, 0.7f, Share));
-        GUI.color = Color.Lerp(fill, Color.white, flash);
-        GUI.DrawTexture(new Rect(box.x + 3, box.y + 3, (box.width - 6) * Mathf.Clamp01(share), box.height - 6), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-        GUI.Label(new Rect(box.x + 10, box.y + 4, box.width, box.height), text);
+        // While you're down, the screen shows the time you have left.
+        float share = IsDead ? 0f : IsDown ? BleedLeft / bleedSeconds * 0.25f : Share;
+        string state = IsDead ? "FLATLINE" : IsDown ? BeingHelped ? "HELP!" : "DOWN " + Mathf.CeilToInt(BleedLeft)
+            : share > 0.6f ? "FINE" : share > 0.3f ? "CAUTION" : "DANGER";
+        float beat = IsDead ? 0f : share > 0.6f ? 2f : share > 0.3f ? 3f : 4f;
+        PlankBag bag = GetComponent<PlankBag>();
+        RetroHud.Vitals(crew != null ? Mathf.Max(0, crew.Character) : 0, Name, share, state, beat, flash,
+            1f - move.Tiredness, move.Tired, bag != null ? bag.Count : 0, bag != null ? bag.Most : 0);
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

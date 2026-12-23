@@ -303,55 +303,38 @@ public class GasRun : NetworkBehaviour
         NetworkObject player = LocalPlayer();
         if (player == null) return;
 
+        RetroUI.Begin();
         if (GameOver)
         {
             ShowEnding();
             return;
         }
 
-        GUI.Box(new Rect(Screen.width / 2f - 170, 86, 340, 26), Goal());
+        RetroHud.Dispatch(Goal(), gas.Value, stage.Value == Stage.FindGas || stage.Value == Stage.StartEngine ? cansNeeded : 0, JoinMenu.Code);
 
         PlayerMove move = player.GetComponent<PlayerMove>();
         bool holdingCan = HeldCan(move) != null;
-        if (holdingCan || stage.Value != Stage.FindGas) PointAtVan(move);
+        if (holdingCan || stage.Value != Stage.FindGas)
+            RetroUI.Marker(move.View.WorldToScreenPoint(transform.position + Vector3.up * 2f),
+                "VAN " + Mathf.RoundToInt(Vector3.Distance(move.transform.position, transform.position)) + "m", RetroUI.Amber);
         if (!IsUp(player) || DistanceToVan(player.transform.position) > useDistance) return;
 
-        string hint = stage.Value == Stage.FindGas ? holdingCan ? "Hold F to pour the gas in" : "The van needs gas. Search the house."
-            : stage.Value == Stage.StartEngine ? !JobDone ? "Dispatch: finish the job first." : move.IsCarrying ? "Put that down to start the engine" : "Hold F to start the engine. It will be loud."
+        string hint = stage.Value == Stage.FindGas ? holdingCan ? "Hold [F] to pour the gas in" : "The van needs gas. Search the house."
+            : stage.Value == Stage.StartEngine ? !JobDone ? "Dispatch: finish the job first." : move.IsCarrying ? "Put that down to start the engine" : "Hold [F] to start the engine. It will be loud."
             : "";
-        if (hint.Length == 0) return;
-
-        Rect box = new Rect(Screen.width / 2f - 150, Screen.height * 0.6f, 300, 28);
-        GUI.Box(box, hint);
-        if (progress <= 0f) return;
-        GUI.color = Color.yellow;
-        GUI.DrawTexture(new Rect(box.x, box.yMax + 4, box.width * progress, 6), Texture2D.whiteTexture);
-        GUI.color = Color.white;
+        if (hint.Length > 0) RetroUI.Prompt(hint, progress > 0f ? RetroUI.Yellow : RetroUI.Bone, progress);
     }
 
     string Goal()
     {
+        string waves = wavesFirst > 0 ? "survive waves " + Mathf.Min(wavesDone.Value, wavesFirst) + "/" + wavesFirst : "";
         switch (stage.Value)
         {
-            case Stage.FindGas: return "Gas in the van " + gas.Value + " / " + cansNeeded + Waves();
-            case Stage.StartEngine: return JobDone ? "The van is full. Start the engine." : "The van is full" + Waves();
-            case Stage.WarmingUp: return "Hold out! Engine ready in " + Mathf.CeilToInt(Mathf.Max(0f, (float)(engineReadyAt.Value - Now)));
-            default: return "Get to the van!   " + peopleAtVan.Value + " / " + (PlayerHealth.All.Count - PlayerHealth.DeadCount());
+            case Stage.FindGas: return waves.Length > 0 && !JobDone ? "Find gas, " + waves : "Find gas for the van";
+            case Stage.StartEngine: return JobDone ? "Tank's full. Start the engine." : "Tank's full. Now " + waves;
+            case Stage.WarmingUp: return "HOLD OUT! Engine ready in " + Mathf.CeilToInt(Mathf.Max(0f, (float)(engineReadyAt.Value - Now)));
+            default: return "GET TO THE VAN! " + peopleAtVan.Value + "/" + (PlayerHealth.All.Count - PlayerHealth.DeadCount()) + " aboard";
         }
-    }
-
-    string Waves()
-    {
-        return wavesFirst > 0 ? "      Waves survived " + Mathf.Min(wavesDone.Value, wavesFirst) + " / " + wavesFirst : "";
-    }
-
-    // A small label over the van, so you can find your way back.
-    void PointAtVan(PlayerMove move)
-    {
-        Vector3 spot = move.View.WorldToScreenPoint(transform.position + Vector3.up * 2f);
-        if (spot.z <= 0f) return;
-        string text = "VAN " + Mathf.RoundToInt(Vector3.Distance(move.transform.position, transform.position)) + " m";
-        GUI.Box(new Rect(Mathf.Clamp(spot.x - 40, 0, Screen.width - 80), Mathf.Clamp(Screen.height - spot.y - 12, 0, Screen.height - 24), 80, 24), text);
     }
 
     void ShowEnding()
@@ -359,12 +342,16 @@ public class GasRun : NetworkBehaviour
         int seconds = Mathf.RoundToInt((float)(endedAt.Value - startedAt.Value));
         bool lost = stage.Value == Stage.Lost;
         int dead = PlayerHealth.DeadCount();
-        string text = (lost ? "NOBODY LEFT STANDING\nThe tow truck is on its way." : dead > 0 ? "YOU GOT OUT\nLeft behind: " + dead : "YOU GOT OUT")
-            + "\n\nTime " + seconds / 60 + ":" + (seconds % 60).ToString("00")
-            + (lost ? "\nGas in the van " + gas.Value + " / " + cansNeeded + "\nWaves survived " + wavesDone.Value : "")
-            + (TeamCash.Instance != null ? "\nCash left $" + TeamCash.Instance.Amount : "")
-            + (IsServer ? "\n\nPress Enter to play again" : "\n\nWaiting for the host to play again");
-        GUI.Box(new Rect(Screen.width / 2f - 150, Screen.height / 2f - 95, 300, 190), text);
+        string story = lost ? "Nobody left standing. The tow truck is on its way." : dead > 0 ? "Crew came back with empty seats." : "Everybody made it out. Dispatch is surprised.";
+        string[] rows =
+        {
+            "Time on site|" + seconds / 60 + ":" + (seconds % 60).ToString("00"),
+            "Gas in the van|" + gas.Value + "/" + cansNeeded,
+            "Waves survived|" + wavesDone.Value,
+            "Left behind|" + dead,
+            "Cash left|$" + (TeamCash.Instance != null ? TeamCash.Instance.Amount : 0)
+        };
+        RetroMenu.Report(lost, story, rows, IsServer ? "[Enter] take the next job" : "Waiting for the host...");
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

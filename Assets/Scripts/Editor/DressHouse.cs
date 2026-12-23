@@ -63,8 +63,7 @@ public static class DressHouse
             .ToDictionary(name => name, name => PropPrefab(name, plan));
         NetworkObject pile = PlankPilePrefab();
         StartWithNoPlanks();
-        DressPlayer();
-        DressZombies();
+        DressCast.Dress();
         DressGasCan();
 
         Scene scene = EditorSceneManager.OpenScene(HouseScene);
@@ -345,98 +344,7 @@ public static class DressHouse
         EditorUtility.SetDirty(material);
     }
 
-    // ---- People and things you hold ----
-
-    static void DressPlayer()
-    {
-        GameObject player = PrefabUtility.LoadPrefabContents(PlayerPath);
-
-        // The gun keeps its place and its settings. Only the shape and paint change.
-        Transform pistol = player.GetComponentsInChildren<Transform>(true).First(t => t.name == "Pistol");
-        pistol.localScale = Vector3.one;
-        pistol.GetComponent<MeshFilter>().sharedMesh = MeshOf("Pistol");
-        pistol.GetComponent<MeshRenderer>().sharedMaterial = Paint("Pistol");
-
-        Transform model = NewBody(player, "Crew", new Vector3(0f, -1f, 0f), 1.06f, false, true, 62f, 84f, 26f, true, 26f, 3f);
-        player.GetComponent<MeshRenderer>().enabled = false;
-        var health = new SerializedObject(player.GetComponent<PlayerHealth>());
-        health.FindProperty("model").objectReferenceValue = model;
-        health.FindProperty("lieDown").floatValue = 0.86f;
-        health.ApplyModifiedPropertiesWithoutUndo();
-
-        SaveNetworkPrefab(player, PlayerPath);
-    }
-
-    static void DressZombies()
-    {
-        foreach (string path in new[] { "Assets/Prefabs/Zombie.prefab", "Assets/Prefabs/ZombieBody.prefab" })
-        {
-            bool corpse = path.Contains("ZombieBody");
-            GameObject zombie = PrefabUtility.LoadPrefabContents(path);
-            foreach (MeshRenderer old in zombie.GetComponentsInChildren<MeshRenderer>(true))
-                if (old.GetComponentInParent<BodyLooks>() == null) old.enabled = false;
-            if (corpse) NewBody(zombie, "Zombie", new Vector3(0f, -0.9f, 0f), 1f, true, false, 14f, 24f, 0f, false, 0f, 0f);
-            else NewBody(zombie, "Zombie", Vector3.zero, 1f, false, false, 80f, 70f, 8f, true, 32f, 8f);
-            SaveNetworkPrefab(zombie, path);
-        }
-    }
-
-    // Saving again after import keeps the prefab's permanent network ID.
-    static void SaveNetworkPrefab(GameObject contents, string path)
-    {
-        PrefabUtility.SaveAsPrefabAsset(contents, path);
-        PrefabUtility.UnloadPrefabContents(contents);
-        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
-        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-        EditorUtility.SetDirty(prefab.GetComponent<NetworkObject>());
-        PrefabUtility.SavePrefabAsset(prefab);
-    }
-
-    static Transform NewBody(GameObject owner, string who, Vector3 feet, float size, bool chosenByHost, bool hideFromOwner,
-        float leftArm, float rightArm, float leftArmIn, bool walks, float legSwing, float sway)
-    {
-        Transform old = owner.transform.Find("Model");
-        if (old != null) Object.DestroyImmediate(old.gameObject);
-        Transform model = Group("Model", owner.transform);
-
-        var outfits = new List<GameObject>();
-        for (int i = 1; ArtPath(who + i + ".png") != null; i++)
-        {
-            Transform outfit = Group(who + i, model);
-            outfit.localPosition = feet;
-            outfit.localScale = Vector3.one * size;
-            Limb(outfit, who + i, "Torso", "Torso", 0f, 0.85f);
-            Limb(outfit, who + i, "Head", "Head", 0f, 1.5f);
-            Limb(outfit, who + i, "Arm", "ArmL", -0.225f, 1.4f);
-            Limb(outfit, who + i, "Arm", "ArmR", 0.225f, 1.4f);
-            Limb(outfit, who + i, "Leg", "LegL", -0.09f, 0.83f);
-            Limb(outfit, who + i, "Leg", "LegR", 0.09f, 0.83f);
-            outfits.Add(outfit.gameObject);
-        }
-        foreach (Transform part in model.GetComponentsInChildren<Transform>(true)) part.gameObject.layer = owner.layer;
-
-        var looks = new SerializedObject(model.gameObject.AddComponent<BodyLooks>());
-        SerializedProperty list = looks.FindProperty("looks");
-        list.arraySize = outfits.Count;
-        for (int i = 0; i < outfits.Count; i++) list.GetArrayElementAtIndex(i).objectReferenceValue = outfits[i];
-        looks.FindProperty("chosenByHost").boolValue = chosenByHost;
-        looks.FindProperty("hideFromOwner").boolValue = hideFromOwner;
-        looks.FindProperty("leftArmUp").floatValue = leftArm;
-        looks.FindProperty("rightArmUp").floatValue = rightArm;
-        looks.FindProperty("leftArmIn").floatValue = leftArmIn;
-        looks.FindProperty("walks").boolValue = walks;
-        looks.FindProperty("legSwing").floatValue = legSwing;
-        looks.FindProperty("sway").floatValue = sway;
-        looks.ApplyModifiedPropertiesWithoutUndo();
-        return model;
-    }
-
-    static void Limb(Transform outfit, string picture, string part, string name, float side, float height)
-    {
-        GameObject limb = Model(picture + part, picture, outfit);
-        limb.name = name;
-        limb.transform.localPosition = new Vector3(side, height, 0f);
-    }
+    // ---- Things you hold ----
 
     static void DressGasCan()
     {
@@ -445,7 +353,7 @@ public static class DressHouse
         GameObject model = Model("GasCan", "GasCan", can.transform);
         model.name = "Model";
         foreach (Transform part in model.GetComponentsInChildren<Transform>(true)) part.gameObject.layer = can.layer;
-        SaveNetworkPrefab(can, CanPath);
+        DressCast.SaveNetworkPrefab(can, CanPath);
     }
 
     // The grinder and the shop keep their own size and triggers under a new look.
