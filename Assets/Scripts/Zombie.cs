@@ -103,7 +103,6 @@ public class Zombie : NetworkBehaviour
 
         health -= amount;
         if (health > 0) return;
-
         NetworkObject body = NetworkManager.SpawnManager.InstantiateAndSpawn(bodyPrefab,
             position: transform.position + Vector3.up * 0.9f, rotation: transform.rotation);
         body.GetComponent<ZombieBody>().Knock(direction);
