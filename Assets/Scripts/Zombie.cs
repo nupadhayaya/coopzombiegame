@@ -29,12 +29,19 @@ public class Zombie : NetworkBehaviour
     [SerializeField] float maxFlankDistance = 5f;
     [SerializeField] float commitDistance = 3.5f;       // closer than this, go straight in
 
+    [Header("Windows")]
+    [SerializeField] float climbSeconds = 1.4f;         // time to get through one
+    [SerializeField] float climbHeight = 0.85f;
+
     NavMeshAgent agent;
     PlayerHealth target;
     int health;             // host only
     float nextDecisionAt;
     float nextAttackAt;
     Vector3 flankSide;
+    bool climbing;
+    float climbTimer;
+    Vector3 climbFrom, climbTo;
     Barricade boards;       // what's in the way, if anything
 
     void Awake()
@@ -49,6 +56,7 @@ public class Zombie : NetworkBehaviour
         if (!IsServer) return;
 
         health = maxHealth;
+        agent.autoTraverseOffMeshLink = false;  // we climb through windows ourselves
         agent.speed = walkSpeed * Random.Range(1f - speedVariation, 1f + speedVariation);
         agent.radius = personalSpace;
         agent.avoidancePriority = Random.Range(30, 70);
@@ -69,6 +77,12 @@ public class Zombie : NetworkBehaviour
     void Update()
     {
         if (!IsSpawned || !IsServer) return;
+
+        if (climbing)
+        {
+            Climb();
+            return;
+        }
 
         if (Time.time >= nextDecisionAt)
         {
@@ -96,6 +110,12 @@ public class Zombie : NetworkBehaviour
             return;
         }
 
+        if (agent.isOnOffMeshLink)
+        {
+            StartClimb();
+            return;
+        }
+
         Vector3 toTarget = target.transform.position - transform.position;
         toTarget.y = 0f;
         if (toTarget.magnitude > attackRange) return;
@@ -107,6 +127,30 @@ public class Zombie : NetworkBehaviour
             nextAttackAt = Time.time + timeBetweenAttacks;
             target.TakeDamage(attackDamage);
         }
+    }
+
+    // Up and over the window sill, slowly. They can't hit you until they're through.
+    void StartClimb()
+    {
+        climbing = true;
+        climbTimer = 0f;
+        climbFrom = transform.position;
+        climbTo = agent.currentOffMeshLinkData.endPos + Vector3.up * agent.baseOffset;
+    }
+
+    void Climb()
+    {
+        climbTimer += Time.deltaTime;
+        float t = Mathf.Clamp01(climbTimer / climbSeconds);
+        Vector3 along = climbTo - climbFrom;
+        along.y = 0f;
+        Face(along);
+        transform.position = Vector3.Lerp(climbFrom, climbTo, t)
+            + Vector3.up * (Mathf.Sin(t * Mathf.PI) * climbHeight);
+        if (t < 1f) return;
+
+        climbing = false;
+        agent.CompleteOffMeshLink();
     }
 
     void Face(Vector3 direction)

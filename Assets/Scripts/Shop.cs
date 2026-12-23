@@ -1,7 +1,7 @@
 using Unity.Netcode;
 using UnityEngine;
 
-// The Vend-O-Mortem. Stand next to it and press 1, 2 or 3. The host checks the
+// The Vend-O-Mortem. Stand next to it and press 1 to 4. The host checks the
 // money, so two players can't spend the same dollars.
 [RequireComponent(typeof(NetworkObject))]
 public class Shop : NetworkBehaviour
@@ -12,6 +12,7 @@ public class Shop : NetworkBehaviour
     [SerializeField] int medkitHealth = 50;
     [SerializeField] int plankPrice = 30;
     [SerializeField] int plankCount = 3;
+    [SerializeField] int gasPrice = 75;
     [SerializeField] float useDistance = 3f;
 
     string message = "";
@@ -36,6 +37,7 @@ public class Shop : NetworkBehaviour
 
         if (Input.GetKeyDown(KeyCode.Alpha2)) BuyMedkitRpc();
         if (Input.GetKeyDown(KeyCode.Alpha3)) BuyPlanksRpc();
+        if (SellsGas && Input.GetKeyDown(KeyCode.Alpha4)) BuyGasRpc();
     }
 
     [Rpc(SendTo.Server)]
@@ -82,6 +84,21 @@ public class Shop : NetworkBehaviour
         if (!Pay(plankPrice, buyer)) return;
         bag.Add(plankCount);
         Reply("Bought planks", buyer);
+    }
+
+    // Only on maps with a van to fill, and only until it's full.
+    bool SellsGas => GasRun.Instance != null && GasRun.Instance.StillNeedsGas;
+
+    [Rpc(SendTo.Server)]
+    void BuyGasRpc(RpcParams rpcParams = default)
+    {
+        ulong buyer = rpcParams.Receive.SenderClientId;
+        if (!SellsGas || !TryGetBuyer(buyer, out NetworkObject player) || !Pay(gasPrice, buyer)) return;
+
+        // It lands beside the buyer.
+        Vector3 spot = player.transform.position - Vector3.up;
+        GasRun.Instance.SpawnCan(spot);
+        Reply("There's your gas. Mind the floor.", buyer);
     }
 
     bool TryGetBuyer(ulong clientId, out NetworkObject player)
@@ -133,8 +150,9 @@ public class Shop : NetworkBehaviour
         string menu = "VEND-O-MORTEM\n"
             + "[1] " + ammoBullets + " bullets   $" + ammoPrice + "\n"
             + "[2] Medkit   $" + medkitPrice + "\n"
-            + "[3] " + plankCount + " planks   $" + plankPrice;
+            + "[3] " + plankCount + " planks   $" + plankPrice
+            + (SellsGas ? "\n[4] Gas can   $" + gasPrice : "");
         if (Time.time < messageUntil) menu += "\n\n" + message;
-        GUI.Box(new Rect(Screen.width / 2f - 130, Screen.height * 0.6f, 260, 116), menu);
+        GUI.Box(new Rect(Screen.width / 2f - 130, Screen.height * 0.6f, 260, 132), menu);
     }
 }

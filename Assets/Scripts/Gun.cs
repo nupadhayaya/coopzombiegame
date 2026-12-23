@@ -69,7 +69,7 @@ public class Gun : NetworkBehaviour
 
         // The click that grabs the mouse shouldn't also fire.
         bool locked = Cursor.lockState == CursorLockMode.Locked;
-        bool handsFull = planks != null && planks.Busy; // nailing up a plank
+        bool handsFull = planks != null && planks.Busy || GasRun.HandsBusy; // nailing a plank or pouring gas
         if (locked && cursorWasLocked && !reloading && !handsFull && Input.GetMouseButtonDown(0) && Time.time >= nextShotAt)
         {
             if (ammo > 0) Shoot();
@@ -126,6 +126,15 @@ public class Gun : NetworkBehaviour
     public void AddAmmoRpc(int bullets)
     {
         spare = Mathf.Min(maxSpare, spare + bullets);
+    }
+
+    // The host calls this for a new game.
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    public void StartOverRpc()
+    {
+        ammo = magazineSize;
+        spare = startingSpare;
+        reloadDoneAt = -1f;
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]

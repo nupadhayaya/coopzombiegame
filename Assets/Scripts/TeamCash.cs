@@ -19,6 +19,13 @@ public class TeamCash : NetworkBehaviour
         if (Instance == this) Instance = null;
     }
 
+    public int Amount => cash.Value;
+
+    public void StartOver()
+    {
+        if (IsServer) cash.Value = 0;
+    }
+
     public void Add(int amount)
     {
         if (IsServer) cash.Value += amount;

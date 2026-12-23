@@ -44,6 +44,12 @@ public class PlankBag : NetworkBehaviour
     }
 
     // Host only.
+    public void StartOver()
+    {
+        if (IsServer) count.Value = startingPlanks;
+    }
+
+    // Host only.
     public void Add(int amount)
     {
         if (IsServer) count.Value = Mathf.Min(maxPlanks, count.Value + amount);
@@ -133,7 +139,7 @@ public class PlankBag : NetworkBehaviour
         if (near == null) return;
 
         string text = "Boards " + near.Planks + " / " + near.MaxPlanks;
-        if (move.IsCarrying) text += "\nPut the body down first";
+        if (move.IsCarrying) text += "\nPut that down first";
         else if (!near.IsFull && count.Value > 0 && !near.IsClear()) text += "\nStep out of the doorway";
         else
         {

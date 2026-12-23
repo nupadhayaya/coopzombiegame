@@ -165,7 +165,7 @@ public class JoinMenu : MonoBehaviour
 
     void PauseMenu(NetworkManager net)
     {
-        GUILayout.BeginArea(Centered(300, 300), GUI.skin.box);
+        GUILayout.BeginArea(Centered(300, 320), GUI.skin.box);
         GUILayout.Label(session != null ? "MENU   Join code: " + session.Code : "MENU");
         GUILayout.Space(6);
         if (GUILayout.Button("Resume")) SetPaused(false);
@@ -175,8 +175,9 @@ public class JoinMenu : MonoBehaviour
             + "Space jump and vault\n"
             + "Left click shoot, R reload\n"
             + "E carry, hold right click to throw\n"
-            + "Hold F nail a plank, hold T take it down\n"
-            + "1, 2, 3 buy at the shop");
+            + "Hold F nail a plank or pour gas\n"
+            + "Hold T take a plank down\n"
+            + "1 to 4 buy at the shop");
         GUILayout.Label("The game keeps going while this is open.");
         GUILayout.EndArea();
     }

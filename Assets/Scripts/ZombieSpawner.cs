@@ -10,6 +10,7 @@ public class ZombieSpawner : MonoBehaviour
     [SerializeField] int hordeSize = 30;
     [SerializeField] float spawnDistance = 16f;
     [SerializeField] float timeBetweenSpawns = 0.1f;
+    [SerializeField] Transform[] spawnPoints;           // leave empty to use a circle around this object
 
     [Header("Waves")]
     [SerializeField] int firstWaveSize = 6;
@@ -23,6 +24,7 @@ public class ZombieSpawner : MonoBehaviour
     bool onBreak;
     int wave;
     int leftToSpawn;
+    int rushLeft;           // extra zombies on top of the wave
     float nextWaveAt;
     float nextSpawnAt;
     float smoothedFrame = 1f / 60f;
@@ -39,6 +41,7 @@ public class ZombieSpawner : MonoBehaviour
         {
             horde = false;
             waves = false;
+            rushLeft = 0;
             return;
         }
 
@@ -47,6 +50,12 @@ public class ZombieSpawner : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.B)) SetHorde(!horde);
 
         if (waves) RunWaves();
+
+        if (rushLeft > 0 && Zombie.Alive.Count < hordeSize && Time.time >= nextSpawnAt)
+        {
+            nextSpawnAt = Time.time + waveSpawnGap;
+            if (SpawnOne()) rushLeft--;
+        }
 
         if (horde && Zombie.Alive.Count < hordeSize && Time.time >= nextSpawnAt)
         {
@@ -68,6 +77,19 @@ public class ZombieSpawner : MonoBehaviour
         horde = false;
         wave = 0;
         StartNextWave();
+    }
+
+    // How many waves are completely dead since you pressed X.
+    public int WavesCleared => !waves ? 0 : onBreak ? wave : wave - 1;
+
+    // The van's engine calls this. It works even if waves are off.
+    public void Rush(int count) => rushLeft += count;
+
+    public void StopAll()
+    {
+        horde = false;
+        waves = false;
+        rushLeft = 0;
     }
 
     void StartNextWave()
@@ -101,16 +123,33 @@ public class ZombieSpawner : MonoBehaviour
     {
         for (int attempt = 0; attempt < 10; attempt++)
         {
-            Vector2 circle = Random.insideUnitCircle.normalized * spawnDistance;
-            Vector3 point = transform.position + new Vector3(circle.x, 0f, circle.y);
+            Vector3 point = SpawnSpot();
             if (!NavMesh.SamplePosition(point, out NavMeshHit hit, 3f, NavMesh.AllAreas)) continue;
 
             NetworkManager.Singleton.SpawnManager.InstantiateAndSpawn(zombiePrefab,
-                position: hit.position, rotation: Quaternion.LookRotation(-new Vector3(circle.x, 0f, circle.y)));
+                position: hit.position, rotation: Quaternion.LookRotation(FlatDirection(transform.position - hit.position)));
             return true;
         }
         Debug.LogWarning("No walkable spot found to spawn a zombie.");
         return false;
+    }
+
+    Vector3 SpawnSpot()
+    {
+        if (spawnPoints != null && spawnPoints.Length > 0)
+        {
+            Vector2 spread = Random.insideUnitCircle * 1.5f;
+            return spawnPoints[Random.Range(0, spawnPoints.Length)].position + new Vector3(spread.x, 0f, spread.y);
+        }
+
+        Vector2 circle = Random.insideUnitCircle.normalized * spawnDistance;
+        return transform.position + new Vector3(circle.x, 0f, circle.y);
+    }
+
+    static Vector3 FlatDirection(Vector3 direction)
+    {
+        direction.y = 0f;
+        return direction.sqrMagnitude > 0.01f ? direction : Vector3.forward;
     }
 
     void TrackFrameRate()

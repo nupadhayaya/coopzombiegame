@@ -1,7 +1,7 @@
 using UnityEngine;
 
-// Makes the view move like a body: footsteps, leaning, landing and speed.
-// It only changes how the camera looks. Your aim direction never moves.
+// Makes the view move like a body: footsteps, leaning, landing, pain and speed.
+// Your aim stays where you point it, except for a moment when something hits you.
 [RequireComponent(typeof(PlayerMove))]
 public class CameraFeel : MonoBehaviour
 {
@@ -32,6 +32,17 @@ public class CameraFeel : MonoBehaviour
     [SerializeField] float stiffness = 130f;
     [SerializeField] float damping = 14f;
 
+    [Header("Being hit")]
+    [SerializeField] float hitTurn = 4.5f;          // degrees, for the biggest hit
+    [SerializeField] float hitPush = 0.12f;         // meters
+    [SerializeField] float hitFade = 2.2f;          // higher settles faster
+
+    [Header("Being badly hurt")]
+    [SerializeField] float limpDip = 0.13f;         // how far you sink onto the bad leg
+    [SerializeField] float limpTilt = 3f;
+    [SerializeField] float limpDrag = 0.4f;         // share of speed lost on the bad leg
+    [SerializeField] float tremble = 0.6f;          // degrees
+
     const float SlideDrop = 0.7f;
 
     PlayerMove move;
@@ -45,10 +56,16 @@ public class CameraFeel : MonoBehaviour
     float lean;
     float dip;
     float dipSpeed;
+    float shake;            // 0 to 1
+    PlayerHealth health;
+
+    // PlayerMove slows down by this much on each step of the bad leg.
+    public float LimpShare { get; private set; } = 1f;
 
     void Start()
     {
         move = GetComponent<PlayerMove>();
+        health = GetComponent<PlayerHealth>();
         view = move.View.transform;
         restPosition = view.localPosition;
         baseFov = move.View.fieldOfView;
@@ -59,6 +76,15 @@ public class CameraFeel : MonoBehaviour
     {
         dipSpeed -= Mathf.Clamp(speed, 0f, 14f) * landingKick;
     }
+
+    // Called when something hurts you. Hits close together add up.
+    public void Hit(int damage)
+    {
+        shake = Mathf.Clamp01(shake + 0.25f + damage / 40f);
+    }
+
+    // Smooth noise from -1 to 1.
+    static float Wobble(float channel, float speed) => Mathf.PerlinNoise(channel * 17.3f, Time.time * speed) * 2f - 1f;
 
     void LateUpdate()
     {
@@ -91,10 +117,25 @@ public class CameraFeel : MonoBehaviour
 
         float step = Mathf.Cos(stride * Mathf.PI) * stepTilt * bobAmount;
 
+        // Limping: every second step sinks, tips over and loses speed.
+        float hurt = health != null ? health.Hurt : 0f;
+        float limp = health != null ? health.Limp : 0f;
+        bool badLeg = Mathf.FloorToInt(stride) % 2 == 1;
+        float weight = badLeg && stepping && speed > 0.5f ? Mathf.Sin(Mathf.Repeat(stride, 1f) * Mathf.PI) * limp : 0f;
+        LimpShare = 1f - weight * limpDrag;
+        up -= weight * limpDip;
+        step += weight * limpTilt + Wobble(1f, 3f) * tremble * hurt * hurt;
+
+        // A hit knocks the view around, then settles.
+        shake = Mathf.MoveTowards(shake, 0f, hitFade * dt);
+        float jolt = shake * Mathf.Sqrt(shake) * strength;
+        Vector3 knock = new Vector3(Wobble(2f, 22f), Wobble(3f, 22f), Wobble(4f, 22f) * 1.4f) * (hitTurn * jolt);
+        Vector3 push = new Vector3(Wobble(5f, 22f), Wobble(6f, 22f), 0f) * (hitPush * jolt);
+
         float wantedFov = move.Sliding ? slideFov : move.Sprinting && speed > 6f ? sprintFov : 0f;
         move.View.fieldOfView = Mathf.Lerp(move.View.fieldOfView, baseFov + wantedFov * strength, 1f - Mathf.Exp(-7f * dt));
 
-        view.localPosition = restPosition + new Vector3(side * strength, (up + dip) * strength - drop, 0f);
-        view.localRotation = Quaternion.Euler(move.Pitch, 0f, (lean + step) * strength);
+        view.localPosition = restPosition + new Vector3(side * strength, (up + dip) * strength - drop, 0f) + push;
+        view.localRotation = Quaternion.Euler(move.Pitch + knock.x, knock.y, (lean + step) * strength + knock.z);
     }
 }

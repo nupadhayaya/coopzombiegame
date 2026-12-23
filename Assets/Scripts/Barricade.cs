@@ -11,17 +11,21 @@ public class Barricade : NetworkBehaviour
     public static readonly List<Barricade> All = new List<Barricade>();
 
     [SerializeField] float width = 2f;                  // of the opening
+    [SerializeField] bool window;                       // the opening starts at waist height
     [SerializeField] int plankHealth = 100;             // a zombie hits for 10 a second
     [SerializeField] Material plankMaterial;
 
     // The first plank is too high to vault. The gap at head height is for shooting.
-    static readonly float[] Heights = { 1.3f, 0.6f, 1.95f };
+    static readonly float[] DoorHeights = { 1.3f, 0.6f, 1.95f };
+    static readonly float[] WindowHeights = { 1.35f, 1f, 1.9f };
     static readonly float[] Tilts = { 3f, -2f, -4f };
     const float ZombieReach = 0.9f;
+    const float FloorHeight = 2f;                       // further up or down is another floor
 
     readonly NetworkVariable<int> planks = new NetworkVariable<int>();
 
     Transform[] boards;
+    float[] Heights => window ? WindowHeights : DoorHeights;
     int health;             // of the newest plank. Host only.
     float shakeUntil;
 
@@ -95,6 +99,12 @@ public class Barricade : NetworkBehaviour
     }
 
     // Host only.
+    public void StartOver()
+    {
+        if (IsServer) planks.Value = 0;
+    }
+
+    // Host only.
     public void TakeDamage(int amount)
     {
         if (!IsServer || planks.Value <= 0) return;
@@ -123,15 +133,18 @@ public class Barricade : NetworkBehaviour
     bool IsInOpening(Vector3 position)
     {
         Vector3 local = transform.InverseTransformPoint(position);
-        return Mathf.Abs(local.x) < width * 0.5f + 0.3f && Mathf.Abs(local.z) < 0.6f;
+        return Mathf.Abs(local.x) < width * 0.5f + 0.3f && Mathf.Abs(local.z) < 0.6f && OnThisFloor(local.y);
     }
 
     public float DistanceFrom(Vector3 position)
     {
         Vector3 offset = position - transform.position;
+        if (!OnThisFloor(offset.y)) return float.MaxValue;
         offset.y = 0f;
         return offset.magnitude;
     }
+
+    static bool OnThisFloor(float height) => height > -FloorHeight && height < FloorHeight;
 
     // Keeps a crowd from shoving the front zombie through the planks.
     public Vector3 PushBack(Vector3 zombie)
@@ -150,6 +163,7 @@ public class Barricade : NetworkBehaviour
             if (barricade.planks.Value <= 0) continue;
             Vector3 from = barricade.transform.InverseTransformPoint(zombie);
             if (Mathf.Abs(from.x) > barricade.width * 0.5f + 0.3f || Mathf.Abs(from.z) > ZombieReach) continue;
+            if (!OnThisFloor(from.y)) continue;
             Vector3 to = barricade.transform.InverseTransformPoint(victim);
             if (from.z > 0f != to.z > 0f) return barricade;
         }
@@ -161,7 +175,8 @@ public class Barricade : NetworkBehaviour
     {
         Gizmos.matrix = transform.localToWorldMatrix;
         Gizmos.color = new Color(1f, 0.6f, 0.2f);
-        Gizmos.DrawWireCube(new Vector3(0f, 1.1f, 0f), new Vector3(width, 2.2f, 0.1f));
+        if (window) Gizmos.DrawWireCube(new Vector3(0f, 1.65f, 0f), new Vector3(width, 1.7f, 0.1f));
+        else Gizmos.DrawWireCube(new Vector3(0f, 1.1f, 0f), new Vector3(width, 2.2f, 0.1f));
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

@@ -21,6 +21,7 @@ public class PlayerMove : NetworkBehaviour
     [Header("Sprint (hold Left Shift)")]
     [SerializeField] float sprintSpeed = 7f;
     [SerializeField] float sprintSeconds = 4f;          // full bar to empty
+    [SerializeField] float limpSprintDrain = 3f;        // times faster at your worst limp
     [SerializeField] float staminaRefillSeconds = 7f;   // empty to full
     [SerializeField] float staminaRefillDelay = 1.2f;
     [SerializeField] float tiredUntil = 0.35f;           // after emptying it, wait for this much
@@ -94,6 +95,7 @@ public class PlayerMove : NetworkBehaviour
     float getUpUntil;
 
     CameraFeel cameraFeel;
+    PlayerHealth health;
     bool wasGrounded = true;
 
     // While vaulting, we move the player along a path ourselves.
@@ -112,6 +114,7 @@ public class PlayerMove : NetworkBehaviour
     public bool Sprinting { get; private set; }
     public bool Traversing => traversing;
     public bool IsCarrying => carried != null;
+    public CarryBox Carried => carried;
     public float Tiredness => 1f - stamina;
     public float SlideCameraTime => sliding || getUpTime <= 0f ? quickGetUpTime : getUpTime;
 
@@ -119,6 +122,7 @@ public class PlayerMove : NetworkBehaviour
     {
         controller = GetComponent<CharacterController>();
         if (!TryGetComponent(out cameraFeel)) cameraFeel = gameObject.AddComponent<CameraFeel>();
+        health = GetComponent<PlayerHealth>();
     }
 
     public override void OnNetworkSpawn()
@@ -217,6 +221,7 @@ public class PlayerMove : NetworkBehaviour
         {
             float topSpeed = carried != null ? carrySpeed : Sprinting ? sprintSpeed : runSpeed;
             if (tired) topSpeed *= tiredSpeed;
+            topSpeed *= health.SpeedShare * cameraFeel.LimpShare; // slower the more hurt you are
             Vector3 wanted = input * (topSpeed * DirectionShare(input));
             planarVelocity = Vector3.MoveTowards(planarVelocity, wanted, Acceleration(wanted, grounded) * Time.deltaTime);
         }
@@ -351,7 +356,9 @@ public class PlayerMove : NetworkBehaviour
 
         if (sprinting)
         {
-            stamina -= Time.deltaTime / sprintSeconds;
+            // Forcing a bad leg to run wears you out, more the worse it is.
+            float drain = Mathf.Lerp(1f, limpSprintDrain, health.Limp);
+            stamina -= Time.deltaTime / sprintSeconds * drain;
             refillStaminaAt = Time.time + staminaRefillDelay;
             if (stamina <= 0f) tired = true;
         }
@@ -377,6 +384,7 @@ public class PlayerMove : NetworkBehaviour
         return grounded
             && carried == null
             && !tired
+            && health.Limp <= 0f                            // not on a bad leg
             && input.sqrMagnitude > 0.01f
             && planarVelocity.magnitude > runSpeed * 0.75f // you need a run-up
             && Time.time - slidePressedAt < InputMemory
