@@ -48,6 +48,9 @@
     "com.unity.modules.xr": "1.0.0",
     "com.unity.ai.assistant": "2.19.0-pre.2",
     "com.unity.ai.inference": "2.6.1",
-    "com.unity.pipeline": "0.7.0-exp.1"
+    "com.unity.pipeline": "0.7.0-exp.1",
+    "com.unity.netcode.gameobjects": "2.14.0",
+    "com.unity.services.multiplayer": "2.6.0",
+    "com.unity.multiplayer.playmode": "2.0.2"
   }
 }
