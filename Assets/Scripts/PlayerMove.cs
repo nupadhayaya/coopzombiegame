@@ -36,6 +36,12 @@ public class PlayerMove : NetworkBehaviour
 
     [Header("Carrying")]
     [SerializeField] float reach = 3f;
+    
+    [Header("Throwing (hold right click)")]
+    [SerializeField] float minThrowSpeed = 4f;
+    [SerializeField] float maxThrowSpeed = 11f;
+    [SerializeField] float fullThrowTime = 0.7f;
+    float throwHeldAt = -1f;
 
     CharacterController controller;
     CarryBox carried;
@@ -104,6 +110,7 @@ public class PlayerMove : NetworkBehaviour
         if (Cursor.lockState == CursorLockMode.Locked) Look();
         Move();
         if (Input.GetKeyDown(KeyCode.E)) ToggleCarry();
+                UpdateThrow();
     }
 
     void Look()
@@ -224,7 +231,26 @@ public class PlayerMove : NetworkBehaviour
         position.y = Mathf.MoveTowards(position.y, target, CameraDrop / Mathf.Max(time, 0.01f) * Time.deltaTime);
         playerCamera.transform.localPosition = position;
     }
+    void UpdateThrow()
+    {
+        if (carried == null)
+        {
+            throwHeldAt = -1f;
+            return;
+        }
 
+        if (Input.GetMouseButtonDown(1)) throwHeldAt = Time.time;
+        if (throwHeldAt < 0f || !Input.GetMouseButtonUp(1)) return;
+
+        // A quick click tosses it. A full wind-up launches it.
+        float charge = Mathf.Clamp01((Time.time - throwHeldAt) / fullThrowTime);
+        float speed = Mathf.Lerp(minThrowSpeed, maxThrowSpeed, charge);
+        Vector3 direction = (playerCamera.transform.forward + Vector3.up * 0.25f).normalized;
+
+        carried.ThrowRpc(direction * speed);
+        carried = null;
+        throwHeldAt = -1f;
+    }
     void ToggleCarry()
     {
         if (carried != null)

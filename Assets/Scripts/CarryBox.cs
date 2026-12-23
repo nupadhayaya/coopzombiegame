@@ -42,6 +42,16 @@ public class CarryBox : NetworkBehaviour
     public void DropRpc(RpcParams rpcParams = default)
     {
         if (rpcParams.Receive.SenderClientId == holderClientId) holder = null;
+
+    }
+        [Rpc(SendTo.Server)]
+     public void ThrowRpc(Vector3 velocity, RpcParams rpcParams = default)
+    {
+        if (holder == null || rpcParams.Receive.SenderClientId != holderClientId) return;
+
+        holder = null;
+        body.linearVelocity = Vector3.ClampMagnitude(velocity, 14f);
+        body.angularVelocity = transform.right * 5f;
     }
 
     void FixedUpdate()

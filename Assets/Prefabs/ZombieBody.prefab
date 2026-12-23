@@ -283,7 +283,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CarryBox
   ShowTopMostFoldoutHeaderGroup: 1
-  pull: 12
+  pull: 8
   maxSpeed: 10
   maxPickUpDistance: 4
   holdOffset: {x: 0, y: 0.3, z: 1.5}

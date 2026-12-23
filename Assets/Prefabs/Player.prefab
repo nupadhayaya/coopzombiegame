@@ -134,7 +134,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 2528422965
+  GlobalObjectIdHash: 3192400296
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
@@ -211,7 +211,7 @@ MonoBehaviour:
   runSpeed: 6
   jumpHeight: 1.1
   gravity: -20
-  carrySpeed: 4
+  carrySpeed: 5
   runAcceleration: 60
   airAcceleration: 12
   slidePeakSpeed: 8.5
@@ -229,6 +229,9 @@ MonoBehaviour:
   playerCamera: {fileID: 7336273958656780896}
   mouseSensitivity: 2
   reach: 3
+  minThrowSpeed: 2
+  maxThrowSpeed: 6
+  fullThrowTime: 1
 --- !u!114 &4578663248979632620
 MonoBehaviour:
   m_ObjectHideFlags: 0
