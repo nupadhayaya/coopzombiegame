@@ -15,6 +15,8 @@ public class CarryBox : NetworkBehaviour
     Transform holder;      // only set on the host
     ulong holderClientId;
 
+    public bool IsHeld => holder != null;   // host only
+
     void Awake()
     {
         body = GetComponent<Rigidbody>();
