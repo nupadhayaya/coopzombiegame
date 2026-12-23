@@ -111,6 +111,7 @@ public class PlayerMove : NetworkBehaviour
     public bool Sliding => sliding;
     public bool Sprinting { get; private set; }
     public bool Traversing => traversing;
+    public bool IsCarrying => carried != null;
     public float Tiredness => 1f - stamina;
     public float SlideCameraTime => sliding || getUpTime <= 0f ? quickGetUpTime : getUpTime;
 
@@ -144,7 +145,7 @@ public class PlayerMove : NetworkBehaviour
         // The controller has to be off while we move the player. Players are
         // spread out so they don't appear inside each other.
         controller.enabled = false;
-        transform.position = new Vector3(OwnerClientId * 2f, 1.1f, 0f);
+        transform.position = new Vector3(OwnerClientId % 4 * 1.5f, 1.1f, 0f);
         controller.enabled = true;
     }
 
@@ -157,11 +158,12 @@ public class PlayerMove : NetworkBehaviour
     {
         if (!IsSpawned || !IsOwner) return;
 
-        if (Input.GetKeyDown(KeyCode.Escape)) SetCursorLocked(false);
-        if (Input.GetMouseButtonDown(0)) SetCursorLocked(true);
+        // Esc opens the menu (see JoinMenu). A click takes the mouse back if it got loose.
+        if (!JoinMenu.Paused && Input.GetMouseButtonDown(0)) SetCursorLocked(true);
 
         if (Cursor.lockState == CursorLockMode.Locked) Look();
         Move();
+        if (JoinMenu.Paused) return;
         if (Input.GetKeyDown(KeyCode.E)) ToggleCarry();
         UpdateThrow();
     }
@@ -183,7 +185,7 @@ public class PlayerMove : NetworkBehaviour
 
         Vector3 input = transform.right * Input.GetAxisRaw("Horizontal")
                       + transform.forward * Input.GetAxisRaw("Vertical");
-        input = Vector3.ClampMagnitude(input, 1f);
+        input = JoinMenu.Paused ? Vector3.zero : Vector3.ClampMagnitude(input, 1f);
 
         airTime = controller.isGrounded ? 0f : airTime + Time.deltaTime;
         bool grounded = airTime < GroundGrace;

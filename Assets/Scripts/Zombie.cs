@@ -35,6 +35,7 @@ public class Zombie : NetworkBehaviour
     float nextDecisionAt;
     float nextAttackAt;
     Vector3 flankSide;
+    Barricade boards;       // what's in the way, if anything
 
     void Awake()
     {
@@ -76,21 +77,51 @@ public class Zombie : NetworkBehaviour
             if (target != null && agent.isOnNavMesh) agent.SetDestination(PickDestination());
         }
 
+        boards = target != null ? Barricade.Between(transform.position, target.transform.position) : null;
+        if (agent.isOnNavMesh) agent.isStopped = boards != null;
         if (target == null) return;
+
+        // Planks in the way: break them first.
+        if (boards != null)
+        {
+            Vector3 toBoards = boards.transform.position - transform.position;
+            toBoards.y = 0f;
+            Face(toBoards);
+            if (agent.isOnNavMesh) agent.Move(boards.PushBack(transform.position) * Time.deltaTime);
+            if (Time.time >= nextAttackAt)
+            {
+                nextAttackAt = Time.time + timeBetweenAttacks;
+                boards.TakeDamage(attackDamage);
+            }
+            return;
+        }
 
         Vector3 toTarget = target.transform.position - transform.position;
         toTarget.y = 0f;
         if (toTarget.magnitude > attackRange) return;
 
-        if (toTarget.sqrMagnitude > 0.01f)
-            transform.rotation = Quaternion.RotateTowards(transform.rotation,
-                Quaternion.LookRotation(toTarget), 360f * Time.deltaTime);
+        Face(toTarget);
 
-        if (Time.time >= nextAttackAt)
+        if (Time.time >= nextAttackAt && CanReach(target.transform.position))
         {
             nextAttackAt = Time.time + timeBetweenAttacks;
             target.TakeDamage(attackDamage);
         }
+    }
+
+    void Face(Vector3 direction)
+    {
+        if (direction.sqrMagnitude < 0.01f) return;
+        transform.rotation = Quaternion.RotateTowards(transform.rotation,
+            Quaternion.LookRotation(direction), 360f * Time.deltaTime);
+    }
+
+    // No hitting people through walls.
+    bool CanReach(Vector3 player)
+    {
+        const int world = ~((1 << GameLayers.Player) | (1 << GameLayers.Zombie) | (1 << GameLayers.Body) | (1 << 2));
+        return !Physics.Linecast(transform.position + Vector3.up * 1.4f, player + Vector3.up * 0.4f,
+            world, QueryTriggerInteraction.Ignore);
     }
 
     // Each zombie heads for its own spot around the player, so they arrive from

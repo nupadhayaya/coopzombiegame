@@ -35,12 +35,14 @@ public class Gun : NetworkBehaviour
     bool lastHitWasHead;
     bool cursorWasLocked;
     float hostNextShotAt;
+    PlankBag planks;
 
     public override void OnNetworkSpawn()
     {
         ammo = magazineSize;
         spare = startingSpare;
         tracer.enabled = false;
+        planks = GetComponent<PlankBag>();
     }
 
     void Update()
@@ -67,7 +69,8 @@ public class Gun : NetworkBehaviour
 
         // The click that grabs the mouse shouldn't also fire.
         bool locked = Cursor.lockState == CursorLockMode.Locked;
-        if (locked && cursorWasLocked && !reloading && Input.GetMouseButtonDown(0) && Time.time >= nextShotAt)
+        bool handsFull = planks != null && planks.Busy; // nailing up a plank
+        if (locked && cursorWasLocked && !reloading && !handsFull && Input.GetMouseButtonDown(0) && Time.time >= nextShotAt)
         {
             if (ammo > 0) Shoot();
             else Whip();

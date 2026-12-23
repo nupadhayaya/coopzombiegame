@@ -5,52 +5,185 @@ using Unity.Services.Authentication;
 using Unity.Services.Core;
 using Unity.Services.Multiplayer;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
-// A plain test menu. "This computer" needs no internet. "Online" uses Unity's
-// services and gives you a join code to send to your friend.
+// The main menu, the pause menu (Esc) and the way back. "This computer" needs no
+// internet. "Online" uses Unity's services and gives you a join code for friends.
 public class JoinMenu : MonoBehaviour
 {
     const int MaxPlayers = 4;
+
+    // PlayerMove reads this, so clicking a button doesn't grab the mouse.
+    public static bool Paused { get; private set; }
+
+    // Survives reloading the scene, so the main menu can say what happened.
+    static string notice = "";
 
     ISession session;
     string joinCode = "";
     string status = "";
     bool busy;
+    bool leaving;
+    bool wasInGame;
+    bool joiningLocally;
+
+    void Awake()
+    {
+        Paused = false;
+        status = notice;
+        notice = "";
+        SetCursorLocked(false);
+    }
+
+    void Update()
+    {
+        NetworkManager net = NetworkManager.Singleton;
+        if (net == null || leaving) return;
+
+        if (InGame(net))
+        {
+            wasInGame = true;
+            joiningLocally = false;
+            if (Input.GetKeyDown(KeyCode.Escape)) SetPaused(!Paused);
+            return;
+        }
+
+        if (net.IsListening) return; // still connecting
+        if (wasInGame) BackToMainMenu("The host ended the game, or you lost connection.");
+        else if (joiningLocally)
+        {
+            joiningLocally = false;
+            status = "No game found on this computer.";
+        }
+    }
+
+    static bool InGame(NetworkManager net) => net.IsListening && (net.IsHost || net.IsConnectedClient);
+
+    void SetPaused(bool paused)
+    {
+        Paused = paused;
+        SetCursorLocked(!paused);
+    }
+
+    static void SetCursorLocked(bool locked)
+    {
+        Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+        Cursor.visible = !locked;
+    }
+
+    // Closes the connection, then reloads the scene, so the next game starts clean.
+    // When the host does this, the game ends for everyone.
+    async void BackToMainMenu(string message)
+    {
+        if (leaving) return;
+        leaving = true;
+        SetPaused(true);
+
+        try
+        {
+            // Don't wait forever if the internet is down.
+            if (session != null) await Task.WhenAny(session.LeaveAsync(), Task.Delay(4000));
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("Leaving the session: " + e.Message);
+        }
+
+        NetworkManager net = NetworkManager.Singleton;
+        if (net != null)
+        {
+            if (net.IsListening) net.Shutdown();
+            while (net != null && net.ShutdownInProgress) await Task.Yield();
+            // It normally survives a scene change, and the scene brings its own.
+            if (net != null) Destroy(net.gameObject);
+            await Task.Yield();
+            await Task.Yield();
+        }
+
+        if (this == null) return; // Play mode was stopped
+        notice = message;
+
+        // Forget anything left over from the last game.
+        Zombie.Alive.Clear();
+        ZombieBody.All.Clear();
+        Barricade.All.Clear();
+        PlankBag.All.Clear();
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
 
     void OnGUI()
     {
+        if (leaving)
+        {
+            GUI.Box(Centered(260, 40), "Leaving...");
+            return;
+        }
+
         NetworkManager net = NetworkManager.Singleton;
         if (net == null) return;
 
-        GUILayout.BeginArea(new Rect(20, 20, 280, net.IsListening ? 175 : 340), GUI.skin.box);
+        if (!net.IsListening) MainMenu(net);
+        else if (!InGame(net)) ConnectingMenu();
+        else if (Paused) PauseMenu(net);
+        else GUI.Box(new Rect(20, 20, 220, 26), session != null ? "Code " + session.Code + "   Esc: menu" : "Esc: menu");
+    }
 
-        if (net.IsListening)
-        {
-            GUILayout.Label(net.IsHost ? "Hosting" : net.IsConnectedClient ? "Connected" : "Connecting...");
-            if (session != null) GUILayout.Label("Join code: " + session.Code);
-            GUILayout.Label("WASD move, Shift sprint, C slide\n"
-                + "Space jump and vault\n"
-                + "E carry, hold right click to throw\n"
-                + "Esc frees the mouse");
-            if (GUILayout.Button("Leave")) Leave();
-        }
-        else
-        {
-            GUI.enabled = !busy;
-            GUILayout.Label("This computer");
-            if (GUILayout.Button("Host")) net.StartHost();
-            if (GUILayout.Button("Join")) net.StartClient();
+    void MainMenu(NetworkManager net)
+    {
+        GUILayout.BeginArea(Centered(300, 360), GUI.skin.box);
+        GUILayout.Label("LAST RESPONDERS");
+        GUILayout.Space(10);
 
-            GUILayout.Space(10);
-            GUILayout.Label("Online");
-            if (GUILayout.Button("Create session")) Run(CreateSession);
-            joinCode = GUILayout.TextField(joinCode);
-            if (GUILayout.Button("Join with code")) Run(JoinSession);
-            GUI.enabled = true;
-        }
+        GUI.enabled = !busy;
+        GUILayout.Label("Online");
+        if (GUILayout.Button("Create session")) Run(CreateSession);
+        GUILayout.Space(6);
+        joinCode = GUILayout.TextField(joinCode);
+        if (GUILayout.Button("Join with code")) Run(JoinSession);
+
+        GUILayout.Space(14);
+        GUILayout.Label("This computer (testing)");
+        if (GUILayout.Button("Host")) net.StartHost();
+        if (GUILayout.Button("Join")) joiningLocally = net.StartClient();
+        GUI.enabled = true;
+
+        // The Editor has its own stop button.
+        GUILayout.Space(14);
+        if (!Application.isEditor && GUILayout.Button("Quit")) Application.Quit();
 
         GUILayout.Label(status);
         GUILayout.EndArea();
+    }
+
+    void ConnectingMenu()
+    {
+        GUILayout.BeginArea(Centered(260, 70), GUI.skin.box);
+        GUILayout.Label("Connecting...");
+        if (!busy && GUILayout.Button("Cancel")) BackToMainMenu("");
+        GUILayout.EndArea();
+    }
+
+    void PauseMenu(NetworkManager net)
+    {
+        GUILayout.BeginArea(Centered(300, 300), GUI.skin.box);
+        GUILayout.Label(session != null ? "MENU   Join code: " + session.Code : "MENU");
+        GUILayout.Space(6);
+        if (GUILayout.Button("Resume")) SetPaused(false);
+        if (GUILayout.Button(net.IsHost ? "End game for everyone" : "Leave game")) BackToMainMenu("");
+        GUILayout.Space(10);
+        GUILayout.Label("WASD move, Shift sprint, C slide\n"
+            + "Space jump and vault\n"
+            + "Left click shoot, R reload\n"
+            + "E carry, hold right click to throw\n"
+            + "Hold F nail a plank, hold T take it down\n"
+            + "1, 2, 3 buy at the shop");
+        GUILayout.Label("The game keeps going while this is open.");
+        GUILayout.EndArea();
+    }
+
+    static Rect Centered(float width, float height)
+    {
+        return new Rect((Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height);
     }
 
     async void Run(Func<Task> action)
@@ -99,20 +232,5 @@ public class JoinMenu : MonoBehaviour
     async Task JoinSession()
     {
         session = await MultiplayerService.Instance.JoinSessionByCodeAsync(joinCode.Trim());
-    }
-
-    async void Leave()
-    {
-        try
-        {
-            if (session != null) await session.LeaveAsync();
-        }
-        catch (Exception e)
-        {
-            Debug.LogException(e);
-        }
-
-        session = null;
-        if (NetworkManager.Singleton != null) NetworkManager.Singleton.Shutdown();
     }
 }

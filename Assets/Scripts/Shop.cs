@@ -1,7 +1,7 @@
 using Unity.Netcode;
 using UnityEngine;
 
-// The Vend-O-Mortem. Stand next to it and press 1 or 2. The host checks the
+// The Vend-O-Mortem. Stand next to it and press 1, 2 or 3. The host checks the
 // money, so two players can't spend the same dollars.
 [RequireComponent(typeof(NetworkObject))]
 public class Shop : NetworkBehaviour
@@ -10,6 +10,8 @@ public class Shop : NetworkBehaviour
     [SerializeField] int ammoBullets = 24;
     [SerializeField] int medkitPrice = 50;
     [SerializeField] int medkitHealth = 50;
+    [SerializeField] int plankPrice = 30;
+    [SerializeField] int plankCount = 3;
     [SerializeField] float useDistance = 3f;
 
     string message = "";
@@ -33,6 +35,7 @@ public class Shop : NetworkBehaviour
         }
 
         if (Input.GetKeyDown(KeyCode.Alpha2)) BuyMedkitRpc();
+        if (Input.GetKeyDown(KeyCode.Alpha3)) BuyPlanksRpc();
     }
 
     [Rpc(SendTo.Server)]
@@ -61,6 +64,24 @@ public class Shop : NetworkBehaviour
         if (!Pay(medkitPrice, buyer)) return;
         health.Heal(medkitHealth);
         Reply("Patched up", buyer);
+    }
+
+    [Rpc(SendTo.Server)]
+    void BuyPlanksRpc(RpcParams rpcParams = default)
+    {
+        ulong buyer = rpcParams.Receive.SenderClientId;
+        if (!TryGetBuyer(buyer, out NetworkObject player)) return;
+        if (!player.TryGetComponent(out PlankBag bag)) return;
+
+        if (bag.IsFull)
+        {
+            Reply("You can't carry more planks", buyer);
+            return;
+        }
+
+        if (!Pay(plankPrice, buyer)) return;
+        bag.Add(plankCount);
+        Reply("Bought planks", buyer);
     }
 
     bool TryGetBuyer(ulong clientId, out NetworkObject player)
@@ -111,8 +132,9 @@ public class Shop : NetworkBehaviour
 
         string menu = "VEND-O-MORTEM\n"
             + "[1] " + ammoBullets + " bullets   $" + ammoPrice + "\n"
-            + "[2] Medkit   $" + medkitPrice;
+            + "[2] Medkit   $" + medkitPrice + "\n"
+            + "[3] " + plankCount + " planks   $" + plankPrice;
         if (Time.time < messageUntil) menu += "\n\n" + message;
-        GUI.Box(new Rect(Screen.width / 2f - 130, Screen.height * 0.6f, 260, 100), menu);
+        GUI.Box(new Rect(Screen.width / 2f - 130, Screen.height * 0.6f, 260, 116), menu);
     }
 }
