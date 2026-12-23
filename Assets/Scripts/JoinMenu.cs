@@ -22,13 +22,16 @@ public class JoinMenu : MonoBehaviour
         NetworkManager net = NetworkManager.Singleton;
         if (net == null) return;
 
-        GUILayout.BeginArea(new Rect(20, 20, 280, 340), GUI.skin.box);
+        GUILayout.BeginArea(new Rect(20, 20, 280, net.IsListening ? 175 : 340), GUI.skin.box);
 
         if (net.IsListening)
         {
             GUILayout.Label(net.IsHost ? "Hosting" : net.IsConnectedClient ? "Connected" : "Connecting...");
             if (session != null) GUILayout.Label("Join code: " + session.Code);
-            GUILayout.Label("WASD move, Space jump, E carry, Esc frees the mouse");
+            GUILayout.Label("WASD move, Shift sprint, C slide\n"
+                + "Space jump and vault\n"
+                + "E carry, hold right click to throw\n"
+                + "Esc frees the mouse");
             if (GUILayout.Button("Leave")) Leave();
         }
         else

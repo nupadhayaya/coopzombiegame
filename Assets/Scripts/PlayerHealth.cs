@@ -10,6 +10,7 @@ public class PlayerHealth : NetworkBehaviour
     readonly NetworkVariable<int> health = new NetworkVariable<int>();
 
     public int Current => health.Value;
+    public bool IsFull => health.Value >= maxHealth;
 
     public override void OnNetworkSpawn()
     {
@@ -26,6 +27,12 @@ public class PlayerHealth : NetworkBehaviour
 
         health.Value = maxHealth;
         RespawnRpc();
+    }
+
+    // Host only.
+    public void Heal(int amount)
+    {
+        if (IsServer) health.Value = Mathf.Min(maxHealth, health.Value + amount);
     }
 
     [Rpc(SendTo.Owner)]

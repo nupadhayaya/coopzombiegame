@@ -208,24 +208,44 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMove
   ShowTopMostFoldoutHeaderGroup: 1
-  runSpeed: 6
-  jumpHeight: 1.1
+  runSpeed: 5.2
+  jumpHeight: 0.8
   gravity: -20
-  carrySpeed: 5
-  runAcceleration: 60
-  airAcceleration: 12
-  slidePeakSpeed: 8.5
-  slideAcceleration: 20
-  slideStartFriction: 1.5
+  carrySpeed: 4.4
+  accelerate: 16
+  brake: 20
+  sprintBuildUp: 5
+  sidewaysSpeed: 0.9
+  backwardSpeed: 0.75
+  airAcceleration: 5
+  sprintSpeed: 7
+  sprintSeconds: 6
+  staminaRefillSeconds: 5
+  staminaRefillDelay: 0.8
+  tiredUntil: 0.25
+  jumpCost: 0.08
+  slideCost: 0.1
+  vaultCost: 0.12
+  tiredSpeed: 0.8
+  tiredVaultTime: 1.5
+  hardLanding: 5.5
+  hardLandingSpeedKept: 0.35
+  slidePeakSpeed: 7.5
+  slideAcceleration: 14
+  slideStartFriction: 2.5
   slideEndFriction: 7
   slideEndSpeed: 3
   slideMinTime: 0.15
   slideMaxTime: 1
-  slideCooldown: 0.35
-  slideSteering: 60
-  quickGetUpTime: 0.08
-  slowGetUpTime: 0.35
-  slowGetUpAcceleration: 12
+  slideCooldown: 0.8
+  slideSteering: 35
+  quickGetUpTime: 0.15
+  slowGetUpTime: 0.5
+  slowGetUpAcceleration: 8
+  lowestObstacle: 0.45
+  highestVault: 1.15
+  obstacleReach: 0.8
+  vaultTime: 0.6
   playerCamera: {fileID: 7336273958656780896}
   mouseSensitivity: 2
   reach: 3
@@ -268,6 +288,11 @@ MonoBehaviour:
   timeBetweenShots: 0.18
   magazineSize: 12
   reloadTime: 1.2
+  startingSpare: 24
+  maxSpare: 48
+  whipDamage: 20
+  whipRange: 2.2
+  timeBetweenWhips: 0.6
 --- !u!1 &2531656076679166101
 GameObject:
   m_ObjectHideFlags: 0

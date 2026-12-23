@@ -1,7 +1,7 @@
 using Unity.Netcode;
 using UnityEngine;
 
-// Left click shoots, R reloads. The shooter's own screen decides what was hit, so
+// Left click shoots, R reloads. With no bullets left, left click hits with the gun. The shooter's own screen decides what was hit, so
 // aiming feels right with lag. The host checks the shot and applies the damage.
 public class Gun : NetworkBehaviour
 {
@@ -17,7 +17,17 @@ public class Gun : NetworkBehaviour
     [SerializeField] int magazineSize = 12;
     [SerializeField] float reloadTime = 1.2f;
 
+    [Header("Spare bullets")]
+    [SerializeField] int startingSpare = 24;
+    [SerializeField] int maxSpare = 48;
+
+    [Header("Pistol whip, when you're out")]
+    [SerializeField] int whipDamage = 20;
+    [SerializeField] float whipRange = 2.2f;
+    [SerializeField] float timeBetweenWhips = 0.6f;
+
     int ammo;
+    int spare;
     float nextShotAt;
     float reloadDoneAt = -1f;
     float tracerOffAt;
@@ -29,6 +39,7 @@ public class Gun : NetworkBehaviour
     public override void OnNetworkSpawn()
     {
         ammo = magazineSize;
+        spare = startingSpare;
         tracer.enabled = false;
     }
 
@@ -41,12 +52,14 @@ public class Gun : NetworkBehaviour
         bool reloading = reloadDoneAt > 0f;
         if (reloading && Time.time >= reloadDoneAt)
         {
-            ammo = magazineSize;
+            int loaded = Mathf.Min(magazineSize - ammo, spare);
+            ammo += loaded;
+            spare -= loaded;
             reloadDoneAt = -1f;
             reloading = false;
         }
 
-        if (!reloading && ammo < magazineSize && (ammo == 0 || Input.GetKeyDown(KeyCode.R)))
+        if (!reloading && spare > 0 && ammo < magazineSize && (ammo == 0 || Input.GetKeyDown(KeyCode.R)))
         {
             reloadDoneAt = Time.time + reloadTime;
             reloading = true;
@@ -55,7 +68,10 @@ public class Gun : NetworkBehaviour
         // The click that grabs the mouse shouldn't also fire.
         bool locked = Cursor.lockState == CursorLockMode.Locked;
         if (locked && cursorWasLocked && !reloading && Input.GetMouseButtonDown(0) && Time.time >= nextShotAt)
-            Shoot();
+        {
+            if (ammo > 0) Shoot();
+            else Whip();
+        }
         cursorWasLocked = locked;
     }
 
@@ -76,7 +92,7 @@ public class Gun : NetworkBehaviour
             {
                 lastHitWasHead = zombie.IsHead(hit.collider);
                 hitMarkerUntil = Time.time + 0.12f;
-                HitZombieRpc(zombie.NetworkObject, lastHitWasHead, cam.forward);
+                HitZombieRpc(zombie.NetworkObject, lastHitWasHead, false, cam.forward);
             }
         }
 
@@ -84,18 +100,44 @@ public class Gun : NetworkBehaviour
         ShotFiredRpc(end);
     }
 
+    void Whip()
+    {
+        nextShotAt = Time.time + timeBetweenWhips;
+
+        Transform cam = aimCamera.transform;
+        if (!Physics.SphereCast(cam.position, 0.25f, cam.forward, out RaycastHit hit, whipRange,
+                GameLayers.ShotMask, QueryTriggerInteraction.Ignore)) return;
+
+        Zombie zombie = hit.collider.GetComponentInParent<Zombie>();
+        if (zombie == null || !zombie.IsSpawned) return;
+
+        lastHitWasHead = false;
+        hitMarkerUntil = Time.time + 0.12f;
+        HitZombieRpc(zombie.NetworkObject, false, true, cam.forward);
+    }
+
+    public bool IsFullOfAmmo => spare >= maxSpare;
+
+    // The host calls this after you buy bullets.
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    public void AddAmmoRpc(int bullets)
+    {
+        spare = Mathf.Min(maxSpare, spare + bullets);
+    }
+
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
-    void HitZombieRpc(NetworkObjectReference target, bool headshot, Vector3 direction)
+    void HitZombieRpc(NetworkObjectReference target, bool headshot, bool whip, Vector3 direction)
     {
         // Allow some slack, because lag can bunch shots together.
         if (Time.time < hostNextShotAt) return;
-        hostNextShotAt = Time.time + timeBetweenShots * 0.5f;
+        hostNextShotAt = Time.time + (whip ? timeBetweenWhips : timeBetweenShots) * 0.5f;
 
         if (!target.TryGet(out NetworkObject networkObject)) return; // already dead
         if (!networkObject.TryGetComponent(out Zombie zombie)) return;
-        if (Vector3.Distance(transform.position, zombie.transform.position) > range + 3f) return;
+        if (Vector3.Distance(transform.position, zombie.transform.position) > (whip ? whipRange : range) + 3f) return;
 
-        zombie.TakeDamage(headshot ? damage * headshotMultiplier : damage, direction.normalized);
+        int amount = whip ? whipDamage : headshot ? damage * headshotMultiplier : damage;
+        zombie.TakeDamage(amount, direction.normalized);
     }
 
     [Rpc(SendTo.NotMe, InvokePermission = RpcInvokePermission.Owner)]
@@ -123,7 +165,7 @@ public class Gun : NetworkBehaviour
             Texture2D.whiteTexture);
         GUI.color = Color.white;
 
-        string label = reloadDoneAt > 0f ? "Reloading..." : "Ammo " + ammo + " / " + magazineSize;
+        string label = reloadDoneAt > 0f ? "Reloading..." : ammo + spare == 0 ? "OUT (click to hit)" : "Ammo " + ammo + " / " + spare;
         GUI.Box(new Rect(Screen.width - 160, Screen.height - 50, 140, 30), label);
     }
 }

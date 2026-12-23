@@ -1,0 +1,118 @@
+using Unity.Netcode;
+using UnityEngine;
+
+// The Vend-O-Mortem. Stand next to it and press 1 or 2. The host checks the
+// money, so two players can't spend the same dollars.
+[RequireComponent(typeof(NetworkObject))]
+public class Shop : NetworkBehaviour
+{
+    [SerializeField] int ammoPrice = 30;
+    [SerializeField] int ammoBullets = 24;
+    [SerializeField] int medkitPrice = 50;
+    [SerializeField] int medkitHealth = 50;
+    [SerializeField] float useDistance = 3f;
+
+    string message = "";
+    float messageUntil;
+
+    // Unity runs this once, when you add the script to an object.
+    void Reset()
+    {
+        transform.position = new Vector3(-3.5f, 1f, 3f);
+        transform.localScale = new Vector3(1.2f, 2f, 0.8f);
+    }
+
+    void Update()
+    {
+        if (!IsSpawned || !IsNear(LocalPlayer())) return;
+
+        if (Input.GetKeyDown(KeyCode.Alpha1))
+        {
+            if (LocalPlayer().GetComponent<Gun>().IsFullOfAmmo) Show("You can't carry more bullets");
+            else BuyAmmoRpc();
+        }
+
+        if (Input.GetKeyDown(KeyCode.Alpha2)) BuyMedkitRpc();
+    }
+
+    [Rpc(SendTo.Server)]
+    void BuyAmmoRpc(RpcParams rpcParams = default)
+    {
+        ulong buyer = rpcParams.Receive.SenderClientId;
+        if (!TryGetBuyer(buyer, out NetworkObject player) || !Pay(ammoPrice, buyer)) return;
+
+        player.GetComponent<Gun>().AddAmmoRpc(ammoBullets);
+        Reply("Bought bullets", buyer);
+    }
+
+    [Rpc(SendTo.Server)]
+    void BuyMedkitRpc(RpcParams rpcParams = default)
+    {
+        ulong buyer = rpcParams.Receive.SenderClientId;
+        if (!TryGetBuyer(buyer, out NetworkObject player)) return;
+
+        PlayerHealth health = player.GetComponent<PlayerHealth>();
+        if (health.IsFull)
+        {
+            Reply("You're already at full health", buyer);
+            return;
+        }
+
+        if (!Pay(medkitPrice, buyer)) return;
+        health.Heal(medkitHealth);
+        Reply("Patched up", buyer);
+    }
+
+    bool TryGetBuyer(ulong clientId, out NetworkObject player)
+    {
+        player = NetworkManager.ConnectedClients.TryGetValue(clientId, out NetworkClient client)
+            ? client.PlayerObject
+            : null;
+        return IsNear(player);
+    }
+
+    bool Pay(int price, ulong buyer)
+    {
+        if (TeamCash.Instance != null && TeamCash.Instance.TrySpend(price)) return true;
+        Reply("Not enough cash. Go grind someone.", buyer);
+        return false;
+    }
+
+    void Reply(string text, ulong clientId)
+    {
+        ReplyRpc(text, RpcTarget.Single(clientId, RpcTargetUse.Temp));
+    }
+
+    [Rpc(SendTo.SpecifiedInParams)]
+    void ReplyRpc(string text, RpcParams rpcParams)
+    {
+        Show(text);
+    }
+
+    void Show(string text)
+    {
+        message = text;
+        messageUntil = Time.time + 2.5f;
+    }
+
+    NetworkObject LocalPlayer()
+    {
+        return NetworkManager.LocalClient != null ? NetworkManager.LocalClient.PlayerObject : null;
+    }
+
+    bool IsNear(NetworkObject player)
+    {
+        return player != null && Vector3.Distance(player.transform.position, transform.position) <= useDistance;
+    }
+
+    void OnGUI()
+    {
+        if (!IsSpawned || !IsNear(LocalPlayer())) return;
+
+        string menu = "VEND-O-MORTEM\n"
+            + "[1] " + ammoBullets + " bullets   $" + ammoPrice + "\n"
+            + "[2] Medkit   $" + medkitPrice;
+        if (Time.time < messageUntil) menu += "\n\n" + message;
+        GUI.Box(new Rect(Screen.width / 2f - 130, Screen.height * 0.6f, 260, 100), menu);
+    }
+}

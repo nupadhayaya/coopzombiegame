@@ -22,11 +22,19 @@ public class Zombie : NetworkBehaviour
     [SerializeField] float timeBetweenAttacks = 1f;
     [SerializeField] float timeBetweenDecisions = 0.25f;
 
+    [Header("Spreading out")]
+    [SerializeField] float speedVariation = 0.3f;       // 0.3 means up to 30% slower or faster
+    [SerializeField] float personalSpace = 0.55f;
+    [SerializeField] float flankAmount = 0.5f;          // 0 walks straight at you
+    [SerializeField] float maxFlankDistance = 5f;
+    [SerializeField] float commitDistance = 3.5f;       // closer than this, go straight in
+
     NavMeshAgent agent;
     PlayerHealth target;
     int health;             // host only
     float nextDecisionAt;
     float nextAttackAt;
+    Vector3 flankSide;
 
     void Awake()
     {
@@ -40,7 +48,11 @@ public class Zombie : NetworkBehaviour
         if (!IsServer) return;
 
         health = maxHealth;
-        agent.speed = walkSpeed * Random.Range(0.85f, 1.15f);
+        agent.speed = walkSpeed * Random.Range(1f - speedVariation, 1f + speedVariation);
+        agent.radius = personalSpace;
+        agent.avoidancePriority = Random.Range(30, 70);
+        float angle = Random.Range(0f, Mathf.PI * 2f);
+        flankSide = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
         agent.stoppingDistance = attackRange * 0.8f;
         // Spread the thinking out so 30 zombies don't all decide on the same frame.
         nextDecisionAt = Time.time + Random.Range(0f, timeBetweenDecisions);
@@ -61,7 +73,7 @@ public class Zombie : NetworkBehaviour
         {
             nextDecisionAt = Time.time + timeBetweenDecisions;
             target = NearestPlayer();
-            if (target != null && agent.isOnNavMesh) agent.SetDestination(target.transform.position);
+            if (target != null && agent.isOnNavMesh) agent.SetDestination(PickDestination());
         }
 
         if (target == null) return;
@@ -79,6 +91,23 @@ public class Zombie : NetworkBehaviour
             nextAttackAt = Time.time + timeBetweenAttacks;
             target.TakeDamage(attackDamage);
         }
+    }
+
+    // Each zombie heads for its own spot around the player, so they arrive from
+    // different sides instead of in one clump.
+    Vector3 PickDestination()
+    {
+        Vector3 player = target.transform.position;
+        if (!NavMesh.SamplePosition(player, out NavMeshHit ground, 3f, NavMesh.AllAreas)) return player;
+
+        float distance = Vector3.Distance(transform.position, player);
+        if (distance < commitDistance) return ground.position;
+
+        float flank = Mathf.Min(distance * flankAmount, maxFlankDistance);
+        Vector3 spot = ground.position + flankSide * flank;
+
+        // Stop at walls, so nobody takes a long detour to reach the other side.
+        return NavMesh.Raycast(ground.position, spot, out NavMeshHit wall, NavMesh.AllAreas) ? wall.position : spot;
     }
 
     PlayerHealth NearestPlayer()

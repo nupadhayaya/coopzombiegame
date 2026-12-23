@@ -24,6 +24,14 @@ public class TeamCash : NetworkBehaviour
         if (IsServer) cash.Value += amount;
     }
 
+    // Host only. Takes the money and says yes, or says no and takes nothing.
+    public bool TrySpend(int amount)
+    {
+        if (!IsServer || cash.Value < amount) return false;
+        cash.Value -= amount;
+        return true;
+    }
+
     void OnGUI()
     {
         if (IsSpawned)
