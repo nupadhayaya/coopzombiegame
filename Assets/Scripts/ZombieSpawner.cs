@@ -1,181 +1,191 @@
+using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.AI;
 
-// Decides what comes and when. Test controls, host only: Z spawns one zombie, a new
-// type each time. X starts waves with a break
-// between them, B keeps 30 alive for speed tests.
+// Runs the waves in WavePlan, host only. They start by themselves: a countdown to get
+// ready, the wave, and another countdown when it's dead. GasRun starts it with the job
+// and tells everyone how it's going.
+//
+// Test keys, host only and only while the F3 panel is open: X skips the countdown (or
+// stops the waves), Z spawns one zombie, a new type each time, B keeps 30 alive for speed tests.
 public class ZombieSpawner : MonoBehaviour
 {
     [SerializeField] NetworkObject zombiePrefab;
-    [SerializeField] int hordeSize = 30;
+    [SerializeField] int hordeSize = 30;                // never more alive than this. The rest wait.
     [SerializeField] float spawnDistance = 16f;
     [SerializeField] float timeBetweenSpawns = 0.1f;
-    [SerializeField] Transform[] spawnPoints;           // leave empty to use a circle around this object
-
-    [Header("Waves")]
-    [SerializeField] int firstWaveSize = 6;
-    [SerializeField] int extraPerWave = 3;
-    [SerializeField] int biggestWave = 20;              // bodies start vanishing past 20
+    [SerializeField] Transform[] spawnPoints;           // in the order of WavePlan.Side. Leave empty to use a circle around this object.
     [SerializeField] float waveSpawnGap = 0.8f;
-    [SerializeField] float breakSeconds = 30f;          // time to haul bodies and shop
 
-    [Header("Who comes (chance out of 1, the rest are Shamblers)")]
-    [SerializeField] float crawlers = 0.12f;
-    [SerializeField] float runners = 0.22f;             // from wave 2
-    [SerializeField] float moreRunnersPerWave = 0.05f;
-    [SerializeField] float bloaters = 0.1f;             // from wave 3
-    [SerializeField] float howlers = 0.1f;              // from wave 3
-    [SerializeField] int mostBloaters = 2;              // alive at once
-    [SerializeField] int mostHowlers = 1;
+    const float ComesEarly = 6f;        // seconds until the next group, once nobody is left
+    const float GiveUpAfter = 30f;      // the last two might be stuck somewhere
 
+    readonly List<WavePlan.Arrival> coming = new List<WavePlan.Arrival>();
     bool horde;
     bool waves;
     bool onBreak;
     int wave;
-    int leftToSpawn;
+    float clock;                // seconds into the wave
+    float fewSince;
     ZombieType nextTest;
-    int rushLeft;           // extra zombies on top of the wave
     float nextWaveAt;
     float nextSpawnAt;
     float smoothedFrame = 1f / 60f;
     float worstFrame;
     float shownWorstFrame;
     float worstResetAt;
+    bool? testing;
+
+    // For GasRun, which shows it to everyone.
+    public int Wave => waves ? wave : 0;                // the one you're fighting, or the next one during a countdown
+    public bool OnBreak => onBreak;
+    public float NextWaveIn => Mathf.Max(0f, nextWaveAt - Time.time);
+    public int Left => Zombie.Alive.Count + coming.Count;
+
+    // How many waves are completely dead since they started.
+    public int WavesCleared => waves ? wave - 1 : 0;
+
+    bool Testing
+    {
+        get => testing ?? CrewRoom.Instance == null;    // test scenes start with it open
+        set => testing = value;
+    }
 
     void Update()
     {
         TrackFrameRate();
 
         NetworkManager net = NetworkManager.Singleton;
-        if (net == null || !net.IsListening || !net.IsServer)
+        if (net == null || !net.IsListening || !net.IsServer || !CrewRoom.Playing)
         {
-            horde = false;
-            waves = false;
-            rushLeft = 0;
+            StopAll();
             return;
         }
 
-        if (Input.GetKeyDown(KeyCode.Z) && Spawn(nextTest)) nextTest = (ZombieType)(((int)nextTest + 1) % System.Enum.GetValues(typeof(ZombieType)).Length);
-        if (Input.GetKeyDown(KeyCode.X)) SetWaves(!waves);
-        if (Input.GetKeyDown(KeyCode.B)) SetHorde(!horde);
-
-        if (waves) RunWaves();
-
-        if (rushLeft > 0 && Zombie.Alive.Count < hordeSize && Time.time >= nextSpawnAt)
+        if (Testing) TestKeys();
+        if (waves && onBreak)
         {
-            nextSpawnAt = Time.time + waveSpawnGap;
-            if (SpawnOne()) rushLeft--;
+            if (Time.time >= nextWaveAt) StartWave();
         }
+        else if (coming.Count > 0) BringNext();
+        else if (waves && IsOver()) Break();
 
         if (horde && Zombie.Alive.Count < hordeSize && Time.time >= nextSpawnAt)
         {
             nextSpawnAt = Time.time + timeBetweenSpawns;
-            SpawnOne();
+            Spawn(RandomType(), RandomSide());
         }
     }
 
-    public void SetHorde(bool on)
+    void TestKeys()
     {
-        horde = on;
-        if (on) waves = false;
+        if (Input.GetKeyDown(KeyCode.Z) && Spawn(nextTest, RandomSide())) nextTest = (ZombieType)(((int)nextTest + 1) % System.Enum.GetValues(typeof(ZombieType)).Length);
+        if (Input.GetKeyDown(KeyCode.B))
+        {
+            bool on = !horde;
+            StopAll();
+            horde = on;
+        }
+        if (!Input.GetKeyDown(KeyCode.X)) return;
+        if (!waves) StartShift();
+        else if (onBreak) nextWaveAt = Mathf.Min(nextWaveAt, Time.time + 3f);
+        else StopAll();
     }
 
-    public void SetWaves(bool on)
+    // The job has started. The first countdown begins.
+    public void StartShift()
     {
-        waves = on;
-        if (!on) return;
-        horde = false;
+        StopAll();
+        waves = true;
         wave = 0;
-        StartNextWave();
+        Break();
     }
 
-    // How many waves are completely dead since you pressed X.
-    public int WavesCleared => !waves ? 0 : onBreak ? wave : wave - 1;
-
-    // The van's engine calls this. It works even if waves are off.
-    public void Rush(int count) => rushLeft += count;
+    // The van's engine is loud. This takes the place of the waves.
+    public void StartEngine()
+    {
+        StopAll();
+        clock = 0f;
+        coming.AddRange(WavePlan.For(WavePlan.Engine, Players));
+    }
 
     public void StopAll()
     {
         horde = false;
         waves = false;
-        rushLeft = 0;
+        onBreak = false;
+        coming.Clear();
     }
 
-    void StartNextWave()
+    static int Players => Mathf.Max(1, PlayerHealth.All.Count);
+
+    void Break()
     {
         wave++;
-        onBreak = false;
-        leftToSpawn = Mathf.Min(firstWaveSize + extraPerWave * (wave - 1), biggestWave);
+        onBreak = true;
+        nextWaveAt = Time.time + WavePlan.Number(wave).prepare;
     }
 
-    void RunWaves()
+    void StartWave()
     {
-        if (onBreak)
-        {
-            if (Time.time >= nextWaveAt) StartNextWave();
-        }
-        else if (leftToSpawn > 0)
-        {
-            if (Time.time < nextSpawnAt) return;
-            nextSpawnAt = Time.time + waveSpawnGap;
-            if (SpawnOne()) leftToSpawn--;
-        }
-        else if (Zombie.Alive.Count == 0)
-        {
-            // The break only starts once every zombie in the wave is dead.
-            onBreak = true;
-            nextWaveAt = Time.time + breakSeconds;
-        }
+        onBreak = false;
+        clock = 0f;
+        fewSince = Time.time;
+        coming.Clear();
+        coming.AddRange(WavePlan.For(WavePlan.Number(wave), Players));
     }
 
-    public bool SpawnOne() => Spawn(Pick(horde ? 5 : wave));
+    void BringNext()
+    {
+        clock += Time.deltaTime;
+        fewSince = Time.time;
+        WavePlan.Arrival next = coming[0];
+        if (Zombie.Alive.Count == 0) clock = Mathf.Max(clock, next.at - ComesEarly);
+        if (clock < next.at || Time.time < nextSpawnAt || Zombie.Alive.Count >= hordeSize) return;
+        nextSpawnAt = Time.time + waveSpawnGap;
+        coming.RemoveAt(0);
+        Spawn(next.type, next.side);
+    }
 
-    // New types show up as the waves go on.
-    ZombieType Pick(int number)
+    bool IsOver()
+    {
+        if (Zombie.Alive.Count > 2) fewSince = Time.time;
+        return Zombie.Alive.Count == 0 || Time.time - fewSince > GiveUpAfter;
+    }
+
+    static WavePlan.Side RandomSide() => (WavePlan.Side)Random.Range(0, 4);
+
+    static ZombieType RandomType()
     {
         float dice = Random.value;
-        if ((dice -= crawlers) < 0f) return ZombieType.Crawler;
-        if (number >= 2 && (dice -= runners + moreRunnersPerWave * Mathf.Min(number - 2, 5)) < 0f) return ZombieType.Runner;
-        if (number >= 3 && (dice -= bloaters) < 0f) return CountAlive(ZombieType.Bloater) < mostBloaters ? ZombieType.Bloater : ZombieType.Shambler;
-        if (number >= 3 && (dice -= howlers) < 0f) return CountAlive(ZombieType.Howler) < mostHowlers ? ZombieType.Howler : ZombieType.Shambler;
-        return ZombieType.Shambler;
+        return dice < 0.12f ? ZombieType.Crawler : dice < 0.4f ? ZombieType.Runner : dice < 0.48f ? ZombieType.Bloater : dice < 0.52f ? ZombieType.Howler : ZombieType.Shambler;
     }
 
-    static int CountAlive(ZombieType type)
+    // ---- Where they come in ----
+
+    public Vector3 PlaceOf(WavePlan.Side side)
     {
-        int count = 0;
-        foreach (Zombie zombie in Zombie.Alive) if (zombie.Type == type) count++;
-        return count;
+        if (spawnPoints != null && spawnPoints.Length > 0) return spawnPoints[(int)side % spawnPoints.Length].position;
+        float x = side == WavePlan.Side.RoadWest || side == WavePlan.Side.BackWest ? -1f : 1f;
+        float z = side == WavePlan.Side.RoadWest || side == WavePlan.Side.RoadEast ? -1f : 1f;
+        return transform.position + new Vector3(x, 0f, z).normalized * spawnDistance;
     }
 
-    bool Spawn(ZombieType type)
+    bool Spawn(ZombieType type, WavePlan.Side side)
     {
         for (int attempt = 0; attempt < 10; attempt++)
         {
-            Vector3 point = SpawnSpot();
-            if (!NavMesh.SamplePosition(point, out NavMeshHit hit, 3f, NavMesh.AllAreas)) continue;
+            Vector2 spread = Random.insideUnitCircle * 2f;
+            if (!NavMesh.SamplePosition(PlaceOf(side) + new Vector3(spread.x, 0f, spread.y), out NavMeshHit hit, 3f, NavMesh.AllAreas)) continue;
 
             NetworkObject made = Instantiate(zombiePrefab, hit.position, Quaternion.LookRotation(FlatDirection(transform.position - hit.position)));
             made.GetComponent<Zombie>().Become(type);
             made.Spawn();
             return true;
         }
-        Debug.LogWarning("No walkable spot found to spawn a zombie.");
+        Debug.LogWarning("No walkable spot found to spawn a zombie at " + side + ".");
         return false;
-    }
-
-    Vector3 SpawnSpot()
-    {
-        if (spawnPoints != null && spawnPoints.Length > 0)
-        {
-            Vector2 spread = Random.insideUnitCircle * 1.5f;
-            return spawnPoints[Random.Range(0, spawnPoints.Length)].position + new Vector3(spread.x, 0f, spread.y);
-        }
-
-        Vector2 circle = Random.insideUnitCircle.normalized * spawnDistance;
-        return transform.position + new Vector3(circle.x, 0f, circle.y);
     }
 
     static Vector3 FlatDirection(Vector3 direction)
@@ -183,6 +193,8 @@ public class ZombieSpawner : MonoBehaviour
         direction.y = 0f;
         return direction.sqrMagnitude > 0.01f ? direction : Vector3.forward;
     }
+
+    // ---- The test panel ----
 
     void TrackFrameRate()
     {
@@ -195,32 +207,18 @@ public class ZombieSpawner : MonoBehaviour
         worstResetAt = Time.unscaledTime + 2f;
     }
 
-    int announced;
-    float announcedAt = -10f;
-    bool testing = true;
-
     void OnGUI()
     {
         NetworkManager net = NetworkManager.Singleton;
-        if (JoinMenu.Paused || GasRun.GameOver || net == null || !net.IsListening) return;
+        if (JoinMenu.Paused || GasRun.GameOver || CrewRoom.Waiting || net == null || !net.IsListening) return;
+        if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.F3) Testing = !Testing;
+        if (!Testing) return;
+
         RetroUI.Begin();
-
-        if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.F3) testing = !testing;
-        if (testing)
-        {
-            string counts = "Zombies " + Zombie.Alive.Count + "  Bodies " + ZombieBody.All.Count;
-            string speed = "FPS " + Mathf.RoundToInt(1f / Mathf.Max(smoothedFrame, 0.0001f)) + "  lowest " + Mathf.RoundToInt(1f / Mathf.Max(shownWorstFrame, 0.0001f));
-            RetroHud.Testing(net.IsServer
-                ? new[] { counts, speed, "Z: spawn a " + nextTest, "X: waves " + (waves ? "ON" : "off"), "B: 30-zombie test " + (horde ? "ON" : "off"), "F3: hide this" }
-                : new[] { counts, speed, "F3: hide this" });
-        }
-
-        if (!net.IsServer || !waves) return;
-        if (!onBreak && wave != announced)
-        {
-            announced = wave;
-            announcedAt = Time.time;
-        }
-        RetroHud.Wave(wave, Zombie.Alive.Count + leftToSpawn, onBreak ? Mathf.CeilToInt(Mathf.Max(0f, nextWaveAt - Time.time)) : -1, Time.time - announcedAt);
+        string counts = "Zombies " + Zombie.Alive.Count + "  Bodies " + ZombieBody.All.Count;
+        string speed = "FPS " + Mathf.RoundToInt(1f / Mathf.Max(smoothedFrame, 0.0001f)) + "  lowest " + Mathf.RoundToInt(1f / Mathf.Max(shownWorstFrame, 0.0001f));
+        RetroHud.Testing(net.IsServer
+            ? new[] { counts, speed, !waves ? "X: start the waves" : onBreak ? "X: skip the countdown" : "X: stop the waves", "Z: spawn a " + nextTest, "B: 30-zombie test " + (horde ? "ON" : "off"), "F3: hide this" }
+            : new[] { counts, speed, "F3: hide this" });
     }
 }

@@ -20,6 +20,9 @@ public class CrewAnimator : NetworkBehaviour
         "Homeless dude, on crack, here for the love of the game."
     };
 
+    // For small spaces.
+    public static string ShortName(int character) => character == 3 ? "Doug" : Names[character];
+
     // How much each one fidgets while standing around. The Tweaker can't keep still.
     static readonly float[] Restless = { 0f, 0f, 0f, 0f, 0f, 1f };
 
@@ -75,7 +78,12 @@ public class CrewAnimator : NetworkBehaviour
         character.OnValueChanged += OnCharacterChanged;
         lastPosition = transform.position;
         lastHealth = health.Current;
-        if (IsOwner) ChooseRpc(Chosen);
+        if (CrewRoom.Instance == null)
+        {
+            if (IsOwner) ChooseRpc(Chosen);
+        }
+        else if (IsServer) character.Value = Mathf.Max(0, CrewRoom.Instance.CharacterOf(OwnerClientId));
+        if (IsOwner && character.Value >= 0) Chosen = character.Value;      // next time you start as the same one
         Dress();
     }
 

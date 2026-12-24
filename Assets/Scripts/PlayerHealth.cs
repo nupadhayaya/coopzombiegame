@@ -37,6 +37,7 @@ public class PlayerHealth : NetworkBehaviour
 
     double bleedLeft;       // host only, while someone is helping
     double safeUntil;       // host only
+    double nextShoveAt;     // host only
 
     public int Current => health.Value;
     public bool IsFull => health.Value >= maxHealth;
@@ -256,6 +257,15 @@ public class PlayerHealth : NetworkBehaviour
 
     // Host only. Throws you off your feet for a moment.
     public void KnockDown(Vector3 push, float seconds) => KnockDownRpc(push, seconds);
+
+    // Host only. A friend's bullet. You can't be kept on the floor with it.
+    public void Shove(Vector3 direction)
+    {
+        if (!IsUp || Now < nextShoveAt) return;
+        nextShoveAt = Now + 3.0;
+        direction.y = 0f;
+        KnockDown(direction.normalized * 3f, 0.8f);
+    }
 
     [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
     void KnockDownRpc(Vector3 push, float seconds) => move.Knock(push, seconds);

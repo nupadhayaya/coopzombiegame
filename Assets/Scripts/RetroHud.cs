@@ -155,30 +155,49 @@ public static class RetroHud
         RetroUI.Words((gained > 0 ? "+$" : "-$") + Mathf.Abs(gained), new Rect(box.x - 104, box.y + 11 - Mathf.Min(since * 6f, 6f), 98, 8), color, TextAnchor.UpperRight, 1, true);
     }
 
-    // Top middle, plus a big announcement when a wave begins.
-    public static void Wave(int number, int left, int nextIn, float since)
+    static string WaveTitle(int number, int most) => number > most ? "OVERTIME " + (number - most) : "WAVE " + number + " OF " + most;
+
+    // Top middle: how long you have, and what dispatch knows about them.
+    public static void Countdown(int number, int most, float seconds, string warning, float sinceCleared)
+    {
+        int left = Mathf.CeilToInt(seconds);
+        bool soon = left <= 10;
+        float width = Mathf.Max(236f, RetroUI.WidthOf(warning) + 22f);
+        Rect box = new Rect(Mathf.Round((RetroUI.W - width) / 2f), 12, width, 62);
+        RetroUI.Panel(box, WaveTitle(number, most) + " IN");
+        Color color = !soon ? RetroUI.Green : Mathf.Repeat(seconds, 1f) > 0.5f ? RetroUI.Red : new Color(0.55f, 0.12f, 0.09f);
+        RetroUI.Words(left / 60 + ":" + (left % 60).ToString("00"), new Rect(box.x, box.y + 20, box.width + 2, 16), color, TextAnchor.UpperCenter, 2, true);
+        RetroUI.Words(warning, new Rect(box.x, box.y + 41, box.width, 16), RetroUI.Bone, TextAnchor.UpperCenter);
+
+        if (soon && left > 0 && left <= 5)
+        {
+            float into = 1f - Mathf.Repeat(seconds, 1f);
+            RetroUI.Words(left.ToString(), new Rect(0, RetroUI.H * 0.26f, RetroUI.W + 4, 40), new Color(0.9f, 0.2f, 0.15f, Mathf.Clamp01(1.3f - into)), TextAnchor.UpperCenter, 5, true);
+        }
+        if (sinceCleared < 3f) Banner(number - 1 > most ? "STILL ALIVE" : "WAVE " + (number - 1) + " CLEARED", "Haul the bodies. Spend the cash. Fix the boards.", RetroUI.Green, sinceCleared, 3f);
+    }
+
+    // Top middle during a wave, plus a big announcement when it begins.
+    public static void Wave(int number, int most, int left, string name, float since)
     {
         float middle = RetroUI.W / 2f;
-        if (nextIn >= 0)
-        {
-            RetroUI.Words("QUIET, FOR NOW", new Rect(middle - 100, 14, 200, 8), RetroUI.Green, TextAnchor.UpperCenter, 1, true);
-            RetroUI.Words("next wave in " + nextIn, new Rect(middle - 100, 25, 200, 16), nextIn <= 5 ? RetroUI.Red : RetroUI.Bone, TextAnchor.UpperCenter);
-        }
-        else
-        {
-            RetroUI.Words("WAVE " + number, new Rect(middle - 100, 14, 200, 8), RetroUI.Red, TextAnchor.UpperCenter, 1, true);
-            RetroUI.Icon("Skull", middle - 16, 27);
-            RetroUI.Words(left.ToString(), new Rect(middle + 1, 25, 60, 16), RetroUI.Bone);
-        }
+        RetroUI.Words(WaveTitle(number, most), new Rect(middle - 100, 14, 200, 8), RetroUI.Red, TextAnchor.UpperCenter, 1, true);
+        RetroUI.Icon("Skull", middle - 16, 27);
+        RetroUI.Words(left.ToString(), new Rect(middle + 1, 25, 60, 16), RetroUI.Bone);
+        if (since < 3f) Banner(name, number > most ? "" : WaveTitle(number, most), new Color(0.9f, 0.2f, 0.15f), since, 3f);
+    }
 
-        if (nextIn >= 0 || since > 2.6f) return;
-        float fade = Mathf.Clamp01(Mathf.Min(since * 5f, (2.6f - since) * 1.6f));
-        float y = RetroUI.H * 0.24f;
-        RetroUI.Fill(new Rect(0, y - 8, RetroUI.W + 1, 42), new Color(0f, 0f, 0f, 0.6f * fade));
+    static void Banner(string big, string small, Color color, float since, float lasts)
+    {
+        float fade = Mathf.Clamp01(Mathf.Min(since * 5f, (lasts - since) * 1.6f));
+        float y = Mathf.Round(RetroUI.H * 0.24f), tall = small.Length > 0 ? 58 : 38;
+        RetroUI.Fill(new Rect(0, y - 8, RetroUI.W + 1, tall), new Color(0f, 0f, 0f, 0.6f * fade));
         RetroUI.Tile("Hazard", new Rect(0, y - 14, RetroUI.W + 1, 6), new Color(1f, 1f, 1f, fade));
-        RetroUI.Tile("Hazard", new Rect(0, y + 34, RetroUI.W + 1, 6), new Color(1f, 1f, 1f, fade));
+        RetroUI.Tile("Hazard", new Rect(0, y + tall - 8, RetroUI.W + 1, 6), new Color(1f, 1f, 1f, fade));
         float jump = since < 0.25f ? Mathf.Round(Random.Range(-2f, 2f)) : 0f;
-        RetroUI.Words("WAVE " + number, new Rect(middle - 250 + jump, y + 1, 500, 24), new Color(0.9f, 0.2f, 0.15f, fade), TextAnchor.UpperCenter, 3, true);
+        color.a = fade;
+        RetroUI.Words(big, new Rect(jump, y + 1, RetroUI.W + 3, 24), color, TextAnchor.UpperCenter, RetroUI.WidthOf(big, 3, true) < RetroUI.W - 40 ? 3 : 2, true);
+        RetroUI.Words(small, new Rect(0, y + 29, RetroUI.W, 16), new Color(RetroUI.Bone.r, RetroUI.Bone.g, RetroUI.Bone.b, fade), TextAnchor.UpperCenter);
     }
 
     // Types the room's name when you walk in, then fades.
@@ -193,14 +212,14 @@ public static class RetroHud
         RetroUI.Words(name.ToUpper().Substring(0, letters) + (cursor ? "_" : ""), new Rect(Mathf.Round((RetroUI.W - width) / 2f), RetroUI.H - 32, width + 20, 8), color, TextAnchor.UpperLeft, 1, true);
     }
 
-    // The machine itself. Rows are "1|12 bullets|40".
+    // What the reaper sells. Rows are "1|12 bullets|40".
     public static void Vending(string[] rows, int cash, string message)
     {
         float height = 44 + rows.Length * 19 + (string.IsNullOrEmpty(message) ? 0 : 18);
         Rect box = new Rect(Mathf.Round(RetroUI.W / 2f - 130), Mathf.Round(RetroUI.H * 0.56f), 260, height);
         RetroUI.Panel(box);
         RetroUI.Fill(new Rect(box.x + 4, box.y + 4, box.width - 8, 20), new Color(0.5f, 0.07f, 0.06f));
-        RetroUI.Words("VEND-O-MORTEM", new Rect(box.x, box.y + 10, box.width, 8), Mathf.Repeat(Time.time, 3f) < 0.08f ? RetroUI.Dim : RetroUI.Yellow, TextAnchor.UpperCenter, 1, true);
+        RetroUI.Words("DEAD STOCK", new Rect(box.x, box.y + 10, box.width, 8), Mathf.Repeat(Time.time, 3f) < 0.08f ? RetroUI.Dim : RetroUI.Yellow, TextAnchor.UpperCenter, 1, true);
         RetroUI.Fill(new Rect(box.x + 4, box.y + 28, box.width - 8, box.height - 32), new Color(0.02f, 0.05f, 0.03f));
         float y = box.y + 33;
         foreach (string row in rows)

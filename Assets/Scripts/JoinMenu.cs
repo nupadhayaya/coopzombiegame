@@ -19,6 +19,11 @@ public class JoinMenu : MonoBehaviour
     // The join code for friends, or empty when you're not online.
     public static string Code { get; private set; } = "";
 
+    // True while the connection closes, after pressing leave.
+    public static bool Leaving { get; private set; }
+
+    static JoinMenu instance;
+
     // Survives reloading the scene, so the main menu can say what happened.
     static string notice = "";
 
@@ -26,12 +31,13 @@ public class JoinMenu : MonoBehaviour
     string joinCode = "";
     string status = "";
     bool busy;
-    bool leaving;
     bool wasInGame;
     bool joiningLocally;
 
     void Awake()
     {
+        instance = this;
+        Leaving = false;
         Paused = false;
         status = notice;
         notice = "";
@@ -42,31 +48,57 @@ public class JoinMenu : MonoBehaviour
     {
         Code = session != null ? session.Code : "";
         NetworkManager net = NetworkManager.Singleton;
-        if (net == null || leaving) return;
+        if (net == null || Leaving) return;
 
         if (InGame(net))
         {
             wasInGame = true;
             joiningLocally = false;
-            if (Input.GetKeyDown(KeyCode.Escape)) SetPaused(!Paused);
+            if (CrewRoom.ShowsRoom)
+            {
+                if (Paused || Cursor.lockState != CursorLockMode.None) SetPaused(false, false);
+            }
+            else if (Input.GetKeyDown(KeyCode.Escape)) SetPaused(!Paused, Paused);
             return;
         }
 
         if (net.IsListening) return; // still connecting
-        if (wasInGame) BackToMainMenu("The host ended the game, or you lost connection.");
+        if (wasInGame) BackToMainMenu(Why(net, "The host ended the game, or you lost connection."));
         else if (joiningLocally)
         {
             joiningLocally = false;
-            status = "No game found on this computer.";
+            status = Why(net, "No game found on this computer.");
         }
+    }
+
+    // The host's own words, if they gave a reason. Netcode's start with a bracket.
+    static string Why(NetworkManager net, string otherwise)
+    {
+        string reason = net != null ? net.DisconnectReason : "";
+        return string.IsNullOrEmpty(reason) || reason.StartsWith("[") ? otherwise : reason;
+    }
+
+    public static void Leave()
+    {
+        if (instance != null) instance.BackToMainMenu("");
+    }
+
+    // With a crew room in the scene, people wait there first. They only get a body in
+    // the game once the host starts. Everyone has to set this before connecting.
+    static void UseCrewRoom(NetworkManager net)
+    {
+        CrewRoom room = CrewRoom.Instance;
+        net.NetworkConfig.ConnectionApproval = room != null;
+        net.ConnectionApprovalCallback = null;
+        if (room != null) net.ConnectionApprovalCallback = room.Approve;
     }
 
     static bool InGame(NetworkManager net) => net.IsListening && (net.IsHost || net.IsConnectedClient);
 
-    void SetPaused(bool paused)
+    void SetPaused(bool paused, bool lockCursor)
     {
         Paused = paused;
-        SetCursorLocked(!paused);
+        SetCursorLocked(lockCursor);
     }
 
     static void SetCursorLocked(bool locked)
@@ -79,9 +111,9 @@ public class JoinMenu : MonoBehaviour
     // When the host does this, the game ends for everyone.
     async void BackToMainMenu(string message)
     {
-        if (leaving) return;
-        leaving = true;
-        SetPaused(true);
+        if (Leaving) return;
+        Leaving = true;
+        SetPaused(true, false);
 
         try
         {
@@ -122,7 +154,7 @@ public class JoinMenu : MonoBehaviour
     {
         NetworkManager net = NetworkManager.Singleton;
         RetroUI.Begin();
-        if (leaving)
+        if (Leaving)
         {
             RetroMenu.Connecting("PACKING UP", false);
             return;
@@ -137,7 +169,7 @@ public class JoinMenu : MonoBehaviour
         else if (Paused)
         {
             RetroMenu.Pick pick = RetroMenu.Pause(Code, net.IsHost);
-            if (pick == RetroMenu.Pick.Resume) SetPaused(false);
+            if (pick == RetroMenu.Pick.Resume) SetPaused(false, true);
             else if (pick == RetroMenu.Pick.Leave) BackToMainMenu("");
         }
     }
@@ -146,8 +178,11 @@ public class JoinMenu : MonoBehaviour
     void MainMenu(NetworkManager net)
     {
         int character = CrewAnimator.Chosen;
-        RetroMenu.Pick pick = RetroMenu.Main(ref joinCode, ref character, CrewAnimator.Names, CrewAnimator.About, status, busy, !Application.isEditor);
+        string myName = CrewRoom.MyName;
+        RetroMenu.Pick pick = RetroMenu.Main(ref joinCode, ref myName, ref character, CrewAnimator.Names, CrewAnimator.About, status, busy, !Application.isEditor);
         if (character != CrewAnimator.Chosen) CrewAnimator.Chosen = character;
+        if (myName != CrewRoom.MyName) CrewRoom.MyName = myName;
+        if (pick != RetroMenu.Pick.Nothing) UseCrewRoom(net);
 
         switch (pick)
         {
@@ -174,7 +209,7 @@ public class JoinMenu : MonoBehaviour
         }
         catch (Exception e)
         {
-            status = e.Message;
+            status = Why(NetworkManager.Singleton, e.Message);
             Debug.LogException(e);
         }
         finally

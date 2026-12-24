@@ -44,7 +44,7 @@ public class TeamCash : NetworkBehaviour
 
     void OnGUI()
     {
-        if (!IsSpawned || JoinMenu.Paused || GasRun.GameOver) return;
+        if (!IsSpawned || JoinMenu.Paused || GasRun.GameOver || CrewRoom.Waiting) return;
         if (cash.Value != shown)
         {
             gained = shown < 0 ? 0 : cash.Value - shown;

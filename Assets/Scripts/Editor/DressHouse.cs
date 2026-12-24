@@ -76,6 +76,7 @@ public static class DressHouse
 
         HideGrayBoxes(plan);
         DressMachines(plan);
+        OpenWalls(plan);
         for (int i = 0; i < plans.Count; i++) Place(Parts[i, 1], plans[i], prefabs);
         PlaceLights(plan);
         HideThings(run, pile, plan);
@@ -138,7 +139,7 @@ public static class DressHouse
                 if (picture.filterMode == FilterMode.Point && picture.alphaIsTransparency == (shadow || cutout)) continue;   // done before
                 picture.filterMode = FilterMode.Point;
                 picture.wrapMode = shadow || cutout ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
-                picture.maxTextureSize = 256;
+                picture.maxTextureSize = 512;
                 picture.textureCompression = TextureImporterCompression.Uncompressed;
                 picture.alphaIsTransparency = shadow || cutout;
                 picture.SaveAndReimport();
@@ -373,6 +374,49 @@ public static class DressHouse
             model.localScale = new Vector3(1f / size.x, 1f / size.y, 1f / size.z);
             model.localPosition = new Vector3(0f, -0.5f, 0f);
             model.localRotation = Quaternion.Euler(0f, Number(part[3]), 0f);
+
+            if (part.Length > 6) machine.transform.position = new Vector3(Number(part[4]), Number(part[5]), Number(part[6]));
+            if (part.Length > 9)        // how wide, high and deep the solid part is
+            {
+                BoxCollider box = machine.GetComponents<BoxCollider>().First(b => !b.isTrigger);
+                box.size = new Vector3(Number(part[7]) / size.x, Number(part[8]) / size.y, Number(part[9]) / size.z);
+                box.center = new Vector3(0f, (box.size.y - 1f) / 2f, 0f);
+            }
+            if (part[2] == "ReaperStand") AddReaper(machine.GetComponent<Shop>(), model);
+        }
+    }
+
+    // The cart behind the counter, and the merchant in it.
+    static void AddReaper(Shop shop, Transform stand)
+    {
+        Model("ReaperCart", "ReaperCart", stand);
+        Model("ReaperBody", "Reaper", stand);
+        Transform head = Model("ReaperHead", "Reaper", stand).transform;
+        head.localPosition = new Vector3(0f, 1.6f, -0.52f);
+        foreach (GameObject glow in new[] { Model("ReaperFlames", "ReaperFire", stand), Model("ReaperEyes", "ReaperFire", head) })
+            foreach (MeshRenderer renderer in glow.GetComponentsInChildren<MeshRenderer>()) renderer.shadowCastingMode = ShadowCastingMode.Off;
+        foreach (string picture in new[] { "ReaperStand", "ReaperCart", "Reaper", "ReaperFire" }) ShowBothSides(Paint(picture));
+
+        var reaper = new SerializedObject(stand.gameObject.AddComponent<Reaper>());
+        reaper.FindProperty("shop").objectReferenceValue = shop;
+        reaper.FindProperty("head").objectReferenceValue = head;
+        reaper.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // Where something came through a wall, the gray wall can't be solid any more.
+    // The plan puts blocks back on both sides of the hole.
+    static void OpenWalls(string[][] plan)
+    {
+        BoxCollider[] boxes = GameObject.Find(HouseName).GetComponentsInChildren<BoxCollider>(true);
+        foreach (string[] part in plan.Where(p => p[0] == "open"))
+        {
+            Vector3 hole = new Vector3(Number(part[2]), Number(part[3]), Number(part[4]));
+            foreach (BoxCollider box in boxes)
+            {
+                if (box.name != part[1]) continue;
+                Vector3 away = box.transform.InverseTransformPoint(hole);
+                if (Mathf.Abs(away.x) < 0.5f && Mathf.Abs(away.y) < 0.5f && Mathf.Abs(away.z) < 0.5f) box.enabled = false;
+            }
         }
     }
 
@@ -413,6 +457,15 @@ public static class DressHouse
             var walk = block.AddComponent<NavMeshModifier>();
             walk.overrideArea = true;
             walk.area = NotWalkable;
+        }
+
+        // Stops people and thrown things, but bullets go through.
+        foreach (string[] part in plan.Where(p => p[0] == "barrier"))
+        {
+            GameObject barrier = Group("Barrier", shell).gameObject;
+            barrier.transform.position = new Vector3(Number(part[1]), Number(part[2]), Number(part[3]));
+            barrier.AddComponent<BoxCollider>().size = new Vector3(Number(part[4]), Number(part[5]), Number(part[6]));
+            barrier.layer = 2;
         }
 
         foreach (string[] part in plan.Where(p => p[0] == "prop"))

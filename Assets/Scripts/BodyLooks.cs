@@ -40,6 +40,7 @@ public class BodyLooks : MonoBehaviour
     public Transform[] Bones => bones;
     public int Look { get; private set; } = -1;
     public int Outfits => outfits.Length;
+    public Material PaintOf(int look) => outfits[look].paint;
     public Outfit Wearing => Look < 0 ? null : outfits[Look];
     public Lost Missing => lost;
     public float Girth { get; set; } = 1f;      // fat ones are easier to hit

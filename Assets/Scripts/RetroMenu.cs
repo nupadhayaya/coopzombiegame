@@ -6,7 +6,7 @@ public static class RetroMenu
 {
     public enum Pick { Nothing, HostOnline, JoinOnline, HostHere, JoinHere, Quit, Resume, Leave, Cancel }
 
-    public static Pick Main(ref string code, ref int character, string[] names, string[] about, string status, bool busy, bool showQuit)
+    public static Pick Main(ref string code, ref string yourName, ref int character, string[] names, string[] about, string status, bool busy, bool showQuit)
     {
         Pick pick = Pick.Nothing;
         float width = RetroUI.W, height = RetroUI.H;
@@ -22,6 +22,9 @@ public static class RetroMenu
 
         GUI.enabled = !busy;
         const float Left = 40, Wide = 250, Row = 22;
+        RetroUI.Words("YOUR NAME", new Rect(Left, y + 3, 100, 16), RetroUI.Dim);
+        yourName = RetroUI.TypeIn(new Rect(Left + 92, y, Wide - 92, Row), yourName, CrewRoom.LongestName);
+        y += Row + 10;
         RetroUI.Words("ONLINE", new Rect(Left, y, Wide, 16), RetroUI.Dim);
         y += 18;
         if (RetroUI.Choice(new Rect(Left, y, Wide, Row), "HOST A GAME")) pick = Pick.HostOnline;
@@ -142,6 +145,43 @@ public static class RetroMenu
         RetroUI.Words("The zombies don't stop while you read this.", new Rect(40, RetroUI.H - 38, 500, 16), RetroUI.Dim);
         RetroUI.Lines();
         return pick;
+    }
+
+    // The van ride: black bars like a film, and what people say at the bottom.
+    public static void Ride(string speaker, string words, string all, bool stranger, float dark, bool title, int skip, int people)
+    {
+        float bar = Mathf.Round(RetroUI.H * 0.085f);
+        RetroUI.Picture("Vignette", new Rect(0, 0, RetroUI.W + 1, RetroUI.H + 1), new Color(1f, 1f, 1f, 0.7f));
+        RetroUI.Fill(new Rect(0, 0, RetroUI.W + 1, RetroUI.H + 1), new Color(0f, 0f, 0f, dark));
+        RetroUI.Fill(new Rect(0, 0, RetroUI.W + 1, bar), Color.black);
+        RetroUI.Fill(new Rect(0, RetroUI.H - bar, RetroUI.W + 1, bar + 1), Color.black);
+
+        if (words.Length > 0)
+        {
+            // Sized for the whole line, so it doesn't move while it types.
+            float width = RetroUI.WidthOf(all, 2);
+            int size = width < RetroUI.W - 60 ? 2 : 1;
+            width = RetroUI.WidthOf(all, size);
+            float x = Mathf.Round((RetroUI.W - width) / 2f), y = RetroUI.H - bar - 26 - 16 * size;
+            Color color = stranger ? RetroUI.Red : RetroUI.Amber;
+            float name = RetroUI.WidthOf(speaker, 1, true);
+            RetroUI.Fill(new Rect(x - 10, y - 20, name + 20, 16), new Color(0f, 0f, 0f, 0.8f));
+            RetroUI.Words(speaker, new Rect(x, y - 16, 300, 8), color, TextAnchor.UpperLeft, 1, true);
+            RetroUI.Fill(new Rect(x - 10, y - 4, width + 20, 16 * size + 8), new Color(0f, 0f, 0f, 0.62f));
+            RetroUI.Words(words, new Rect(x, y - 1, width + 40, 16 * size), RetroUI.Bone, TextAnchor.UpperLeft, size);
+        }
+
+        if (title)
+        {
+            float logo = Mathf.Max(1f, Mathf.Floor(RetroUI.W * 0.5f / 232f));
+            RetroUI.Icon("Logo", Mathf.Round((RetroUI.W - 232f * logo) / 2f), Mathf.Round(RetroUI.H / 2f - 40f * logo), logo);
+        }
+        else
+        {
+            string hint = "[Space] skip" + (people > 1 && skip > 0 ? "  " + skip + "/" + people : "");
+            RetroUI.KeyWords(hint, RetroUI.W - RetroUI.KeyWords(hint, 0, 0, RetroUI.Dim, true) - 16, RetroUI.H - bar / 2f - 9, RetroUI.Dim);
+        }
+        RetroUI.Lines();
     }
 
     // The paperwork. Rows are "Time|4:32".

@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// Works out which part of which zombie a shot hits, from where its arms, legs and head
+// Works out which part of which zombie (or friend) a shot hits, from where its arms, legs and head
 // really are on your screen.
 public static class BodyHits
 {
@@ -35,38 +35,58 @@ public static class BodyHits
         float nearest = range;
         part = Bone.Torso;
         point = from + direction * range;
-
         foreach (Zombie zombie in Zombie.Alive)
         {
-            BodyLooks looks = zombie.Looks;
-            if (looks == null || looks.Look < 0) continue;
-
-            // Skip the ones nowhere near the shot.
-            Vector3 middle = zombie.transform.position + Vector3.up * 0.9f;
-            float along = Mathf.Clamp(Vector3.Dot(middle - from, direction), 0f, range);
-            if ((from + direction * along - middle).sqrMagnitude > 2.6f) continue;
-            float size = zombie.Size;
-
-            int worth = -1;
-            float where = 0f;
-            Bone best = Bone.Torso;
-            foreach (Zone zone in Zones)
-            {
-                if (zone.Worth <= worth || looks.IsGone(zone.Part)) continue;
-                Transform bone = looks.Bones[(int)zone.Part];
-                if (!Hits(from, direction, range, bone.TransformPoint(zone.From), bone.TransformPoint(zone.To),
-                    zone.Radius * size * (zone.Part <= Bone.Torso ? looks.Girth : 1f) + extra, out float at)) continue;
-                worth = zone.Worth;
-                where = at;
-                best = zone.Part;
-            }
-            if (worth < 0 || where >= nearest) continue;
+            if (!Through(zombie.Looks, zombie.transform.position, zombie.Size, from, direction, range, extra, out Bone best, out float where) || where >= nearest) continue;
             nearest = where;
             found = zombie;
             part = best;
             point = from + direction * where;
         }
         return found;
+    }
+
+    // The same for teammates, when friendly fire is on.
+    public static PlayerHealth CastFriend(PlayerHealth me, Vector3 from, Vector3 direction, float range, out Vector3 point)
+    {
+        PlayerHealth found = null;
+        float nearest = range;
+        point = from + direction * range;
+        foreach (CrewAnimator crew in CrewAnimator.All)
+        {
+            if (crew == null || !crew.TryGetComponent(out PlayerHealth friend) || friend == me || !friend.IsUp) continue;
+            if (!Through(crew.Looks, crew.transform.position - Vector3.up, 1.06f, from, direction, range, 0f, out Bone _, out float where) || where >= nearest) continue;
+            nearest = where;
+            found = friend;
+            point = from + direction * where;
+        }
+        return found;
+    }
+
+    // feet is where the body stands. where is how far along the shot it was hit.
+    static bool Through(BodyLooks looks, Vector3 feet, float size, Vector3 from, Vector3 direction, float range, float extra, out Bone best, out float where)
+    {
+        best = Bone.Torso;
+        where = 0f;
+        if (looks == null || looks.Look < 0) return false;
+
+        // Skip the ones nowhere near the shot.
+        Vector3 middle = feet + Vector3.up * 0.9f;
+        float along = Mathf.Clamp(Vector3.Dot(middle - from, direction), 0f, range);
+        if ((from + direction * along - middle).sqrMagnitude > 2.6f) return false;
+
+        int worth = -1;
+        foreach (Zone zone in Zones)
+        {
+            if (zone.Worth <= worth || looks.IsGone(zone.Part)) continue;
+            Transform bone = looks.Bones[(int)zone.Part];
+            if (!Hits(from, direction, range, bone.TransformPoint(zone.From), bone.TransformPoint(zone.To),
+                zone.Radius * size * (zone.Part <= Bone.Torso ? looks.Girth : 1f) + extra, out float at)) continue;
+            worth = zone.Worth;
+            where = at;
+            best = zone.Part;
+        }
+        return worth >= 0;
     }
 
     // Does a line pass within radius of the line from a to b?

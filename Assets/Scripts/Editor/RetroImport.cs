@@ -6,11 +6,18 @@ using UnityEngine;
 public class RetroImport : AssetPostprocessor
 {
     bool IsOurs => assetPath.StartsWith("Assets/Resources/UI/") || assetPath.StartsWith("Assets/Resources/Faces/");
+    bool IsVan => assetPath.StartsWith("Assets/Resources/Van/");        // for the ride at the start
 
     void OnPreprocessTexture()
     {
-        if (!IsOurs) return;
         TextureImporter picture = (TextureImporter)assetImporter;
+        if (IsVan)
+        {
+            picture.filterMode = FilterMode.Point;
+            picture.wrapMode = TextureWrapMode.Clamp;
+            picture.textureCompression = TextureImporterCompression.Uncompressed;
+        }
+        if (!IsOurs) return;
         picture.textureType = TextureImporterType.Default;
         picture.filterMode = FilterMode.Point;
         picture.wrapMode = TextureWrapMode.Clamp;
@@ -18,6 +25,16 @@ public class RetroImport : AssetPostprocessor
         picture.mipmapEnabled = false;
         picture.alphaIsTransparency = true;
         picture.textureCompression = TextureImporterCompression.Uncompressed;
+    }
+
+    void OnPreprocessModel()
+    {
+        if (!IsVan) return;
+        ModelImporter model = (ModelImporter)assetImporter;
+        model.materialImportMode = ModelImporterMaterialImportMode.None;
+        model.animationType = ModelImporterAnimationType.None;
+        model.importNormals = ModelImporterNormals.Import;
+        model.addCollider = false;
     }
 
     void OnPreprocessAsset()

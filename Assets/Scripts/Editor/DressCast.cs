@@ -44,7 +44,7 @@ public static class DressCast
         if (ids.Contains(0) || ids.Distinct().Count() != ids.Length)
             Debug.LogError("Something is missing its network ID. Tell Claude before you press Play.");
         else
-            Debug.Log("CHARACTERS READY: 6 crew, " + CountOutfits("Zombie") + " zombies. Press Play and have a look.");
+            Debug.Log("CHARACTERS READY: " + CountOutfits("Crew") + " people, " + CountOutfits("Zombie") + " zombies. Press Play and have a look.");
     }
 
     public static void Dress()

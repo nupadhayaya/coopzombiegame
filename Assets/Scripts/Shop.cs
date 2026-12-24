@@ -1,7 +1,7 @@
 using Unity.Netcode;
 using UnityEngine;
 
-// The Vend-O-Mortem. Stand next to it and press 1 to 5. The host checks the
+// Dead Stock, the reaper's stall. Stand next to it and press 1 to 5. The host checks the
 // money, so two players can't spend the same dollars.
 [RequireComponent(typeof(NetworkObject))]
 public class Shop : NetworkBehaviour
@@ -16,6 +16,22 @@ public class Shop : NetworkBehaviour
     [SerializeField] int bringBackPrice = 125;
     [SerializeField] float useDistance = 3f;
 
+    [Header("Who the reaper stares at")]
+    [SerializeField] float keepsWatching = 4.5f;    // whoever got this close first, until they leave
+    [SerializeField] float noticesFrom = 14f;       // otherwise the closest person within this
+
+    // The host picks, so everyone sees him look at the same person.
+    readonly NetworkVariable<ulong> watching = new NetworkVariable<ulong>(PlayerHealth.NoOne);
+
+    public Transform Watching
+    {
+        get
+        {
+            PlayerHealth person = PersonWatched();
+            return person != null ? person.transform : null;
+        }
+    }
+
     string message = "";
     float messageUntil;
 
@@ -28,6 +44,7 @@ public class Shop : NetworkBehaviour
 
     void Update()
     {
+        if (IsSpawned && IsServer) PickWhoToWatch();
         if (!IsSpawned || !IsNear(LocalPlayer())) return;
 
         if (Input.GetKeyDown(KeyCode.Alpha1))
@@ -41,6 +58,40 @@ public class Shop : NetworkBehaviour
         if (SellsGas && Input.GetKeyDown(KeyCode.Alpha4)) BuyGasRpc();
         if (PlayerHealth.FirstDead() != null && Input.GetKeyDown(KeyCode.Alpha5)) BringBackRpc();
     }
+
+    PlayerHealth PersonWatched()
+    {
+        if (!IsSpawned || watching.Value == PlayerHealth.NoOne) return null;
+        foreach (PlayerHealth player in PlayerHealth.All)
+            if (player != null && !player.IsDead && player.OwnerClientId == watching.Value) return player;
+        return null;
+    }
+
+    void PickWhoToWatch()
+    {
+        PlayerHealth current = PersonWatched();
+        float currentDistance = current != null ? HowFar(current) : float.MaxValue;
+        if (currentDistance <= keepsWatching) return;       // they were here first
+
+        PlayerHealth closest = null;
+        float best = noticesFrom;
+        foreach (PlayerHealth player in PlayerHealth.All)
+        {
+            if (player == null || player.IsDead) continue;
+            float distance = HowFar(player);
+            if (distance >= best) continue;
+            best = distance;
+            closest = player;
+        }
+
+        // Two people the same distance away shouldn't make him look back and forth.
+        if (closest != null && currentDistance <= noticesFrom && best > keepsWatching && currentDistance - best < 0.7f) return;
+
+        ulong pick = closest != null ? closest.OwnerClientId : PlayerHealth.NoOne;
+        if (watching.Value != pick) watching.Value = pick;
+    }
+
+    float HowFar(PlayerHealth player) => Vector3.Distance(player.transform.position, transform.position);
 
     [Rpc(SendTo.Server)]
     void BuyAmmoRpc(RpcParams rpcParams = default)
@@ -100,7 +151,7 @@ public class Shop : NetworkBehaviour
         // It lands beside the buyer.
         Vector3 spot = player.transform.position - Vector3.up;
         GasRun.Instance.SpawnCan(spot);
-        Reply("There's your gas. Mind the floor.", buyer);
+        Reply("Your gas can is by your feet.", buyer);
     }
 
     [Rpc(SendTo.Server)]
@@ -138,7 +189,7 @@ public class Shop : NetworkBehaviour
     bool Pay(int price, ulong buyer)
     {
         if (TeamCash.Instance != null && TeamCash.Instance.TrySpend(price)) return true;
-        Reply("Not enough cash. Go grind someone.", buyer);
+        Reply("Not enough cash. He just stares.", buyer);
         return false;
     }
 

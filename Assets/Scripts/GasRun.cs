@@ -33,10 +33,9 @@ public class GasRun : NetworkBehaviour
     [SerializeField] int plankPiles = 4;                // each in a room without gas
 
     [Header("Getting away")]
-    [SerializeField] int wavesFirst = 3;                // Dispatch won't let you leave before this. 0 turns it off.
+    [SerializeField] int wavesFirst = 3;                // only for test scenes. In a real job it's every wave in WavePlan. 0 turns it off.
     [SerializeField] float startSeconds = 2f;
     [SerializeField] float warmUpSeconds = 40f;
-    [SerializeField] int engineNoiseZombies = 14;       // extra zombies the noise brings
 
     [Header("Losing")]
     [SerializeField] float lostAfter = 2.5f;            // seconds with nobody left standing
@@ -54,6 +53,17 @@ public class GasRun : NetworkBehaviour
     readonly NetworkVariable<int> peopleAtVan = new NetworkVariable<int>();
     readonly NetworkVariable<int> wavesDone = new NetworkVariable<int>();
 
+    // How the waves are going, for WaveSign on everyone's screen.
+    readonly NetworkVariable<int> wave = new NetworkVariable<int>();
+    readonly NetworkVariable<int> waveLeft = new NetworkVariable<int>();
+    readonly NetworkVariable<double> waveAt = new NetworkVariable<double>();     // when the countdown ends, or 0 while you're fighting
+
+    public int Wave => wave.Value;                      // 0 when there are none
+    public int WaveLeft => waveLeft.Value;
+    public bool WaveCounting => waveAt.Value > 0;
+    public float SecondsToWave => Mathf.Max(0f, (float)(waveAt.Value - Now));
+    int WavesNeeded => wavesFirst > 0 && CrewRoom.Instance != null ? WavePlan.Classic.Length : wavesFirst;
+
     ZombieSpawner spawner;
     float progress;         // of what you're holding F for
     bool letGo = true;
@@ -65,6 +75,7 @@ public class GasRun : NetworkBehaviour
     public override void OnNetworkSpawn()
     {
         Instance = this;
+        if (!TryGetComponent(out WaveSign _)) gameObject.AddComponent<WaveSign>();
         if (!IsServer) return;
         spawner = FindAnyObjectByType<ZombieSpawner>();
         begun = false;
@@ -85,6 +96,9 @@ public class GasRun : NetworkBehaviour
         teamDownSince = -1;
         startedAt.Value = Now;
         HideThings();
+        if (CrewRoom.Instance == null) return;
+        if (TeamCash.Instance != null) TeamCash.Instance.StartOver();
+        if (spawner != null) spawner.StartShift();
     }
 
     void HideThings()
@@ -130,19 +144,38 @@ public class GasRun : NetworkBehaviour
             position: floor + Vector3.up * 0.4f, rotation: Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
     }
 
-    bool JobDone => wavesDone.Value >= wavesFirst;
+    bool JobDone => wavesDone.Value >= WavesNeeded;
 
     public bool StillNeedsGas => stage.Value == Stage.FindGas;
 
     void Update()
     {
         if (!IsSpawned) return;
-        if (IsServer) RunHost();
+        if (IsServer)
+        {
+            RunHost();
+            ShareWaves();
+        }
         UseVan();
+    }
+
+    void ShareWaves()
+    {
+        int number = spawner != null ? spawner.Wave : 0;
+        if (wave.Value != number) wave.Value = number;
+        if (number == 0) return;
+        if (waveLeft.Value != spawner.Left) waveLeft.Value = spawner.Left;
+        double ends = spawner.OnBreak ? Now + spawner.NextWaveIn : 0;
+        if (System.Math.Abs(ends - waveAt.Value) > 0.4) waveAt.Value = ends;
     }
 
     void RunHost()
     {
+        if (!CrewRoom.Playing)
+        {
+            begun = false;
+            return;
+        }
         if (!begun)
         {
             begun = true;
@@ -202,13 +235,16 @@ public class GasRun : NetworkBehaviour
     // Puts everything back without anyone having to rejoin.
     void PlayAgain()
     {
-        if (spawner != null) spawner.StopAll();
-        ClearZombies();
-        foreach (GasCan can in GasCan.All.ToArray()) if (can != null) can.NetworkObject.Despawn();
-        foreach (PlankPile pile in PlankPile.All.ToArray()) if (pile != null) pile.NetworkObject.Despawn();
-        foreach (ZombieBody body in ZombieBody.All.ToArray()) if (body != null) body.NetworkObject.Despawn();
-        foreach (Barricade barricade in Barricade.All) barricade.StartOver();
-        if (TeamCash.Instance != null) TeamCash.Instance.StartOver();
+        CleanUp();
+        if (CrewRoom.Instance != null)
+        {
+            // Pick again, change the settings, then start the next one.
+            stage.Value = Stage.FindGas;
+            gas.Value = 0;
+            begun = false;
+            CrewRoom.Instance.ComeBack();
+            return;
+        }
 
         foreach (NetworkClient client in NetworkManager.ConnectedClientsList)
         {
@@ -218,6 +254,17 @@ public class GasRun : NetworkBehaviour
             if (client.PlayerObject.TryGetComponent(out PlankBag bag)) bag.StartOver();
         }
         Begin();
+    }
+
+    void CleanUp()
+    {
+        if (spawner != null) spawner.StopAll();
+        ClearZombies();
+        foreach (GasCan can in GasCan.All.ToArray()) if (can != null) can.NetworkObject.Despawn();
+        foreach (PlankPile pile in PlankPile.All.ToArray()) if (pile != null) pile.NetworkObject.Despawn();
+        foreach (ZombieBody body in ZombieBody.All.ToArray()) if (body != null) body.NetworkObject.Despawn();
+        foreach (Barricade barricade in Barricade.All) barricade.StartOver();
+        if (TeamCash.Instance != null) TeamCash.Instance.StartOver();
     }
 
     // Everyone runs this for their own player. Hold F at the van.
@@ -271,7 +318,7 @@ public class GasRun : NetworkBehaviour
         if (stage.Value != Stage.StartEngine || !JobDone || !SenderIsHere(rpcParams)) return;
         stage.Value = Stage.WarmingUp;
         engineReadyAt.Value = Now + warmUpSeconds;
-        if (spawner != null) spawner.Rush(engineNoiseZombies);
+        if (spawner != null) spawner.StartEngine();
     }
 
     bool SenderIsHere(RpcParams rpcParams)
@@ -327,7 +374,7 @@ public class GasRun : NetworkBehaviour
 
     string Goal()
     {
-        string waves = wavesFirst > 0 ? "survive waves " + Mathf.Min(wavesDone.Value, wavesFirst) + "/" + wavesFirst : "";
+        string waves = WavesNeeded > 0 ? "survive waves " + Mathf.Min(wavesDone.Value, WavesNeeded) + "/" + WavesNeeded : "";
         switch (stage.Value)
         {
             case Stage.FindGas: return waves.Length > 0 && !JobDone ? "Find gas, " + waves : "Find gas for the van";
@@ -351,7 +398,7 @@ public class GasRun : NetworkBehaviour
             "Left behind|" + dead,
             "Cash left|$" + (TeamCash.Instance != null ? TeamCash.Instance.Amount : 0)
         };
-        RetroMenu.Report(lost, story, rows, IsServer ? "[Enter] take the next job" : "Waiting for the host...");
+        RetroMenu.Report(lost, story, rows, IsServer ? CrewRoom.Instance != null ? "[Enter] back to the crew room" : "[Enter] take the next job" : "Waiting for the host...");
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

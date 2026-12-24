@@ -153,7 +153,7 @@ public class PlayerMove : NetworkBehaviour
     }
 
     // Players are spread out so they don't appear inside each other.
-    public void GoToStart() => GoTo(new Vector3(OwnerClientId % 4 * 1.5f, 1.1f, 0f));
+    public void GoToStart() => GoTo(CrewRoom.Instance != null ? CrewRoom.Instance.StartSpot(OwnerClientId) : new Vector3(OwnerClientId % 4 * 1.5f, 1.1f, 0f));
 
     public void GoTo(Vector3 place)
     {
@@ -172,7 +172,12 @@ public class PlayerMove : NetworkBehaviour
 
     public override void OnNetworkDespawn()
     {
-        if (IsOwner) SetCursorLocked(false);
+        if (!IsOwner) return;
+        SetCursorLocked(false);
+
+        // Back to the crew room, where the scene's own camera does the listening.
+        foreach (AudioListener ears in FindObjectsByType<AudioListener>())
+            if (!ears.transform.IsChildOf(transform)) ears.enabled = true;
     }
 
     void Update()

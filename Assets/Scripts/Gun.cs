@@ -124,7 +124,16 @@ public class Gun : NetworkBehaviour
         }
 
         Zombie zombie = BodyHits.Cast(cam.position, cam.forward, reach, 0f, out Bone part, out Vector3 point);
-        if (zombie != null && zombie.IsSpawned)
+        Vector3 friendPoint = end;
+        PlayerHealth friend = JobRules.BulletsHitFriends
+            ? BodyHits.CastFriend(health, cam.position, cam.forward, zombie != null ? Vector3.Distance(cam.position, point) : reach, out friendPoint) : null;
+        if (friend != null)
+        {
+            end = friendPoint;
+            if (JobRules.BulletsHurtFriends) Effects.Blood(end, cam.forward, 1f);
+            HitFriendRpc(friend.NetworkObject, cam.forward);
+        }
+        else if (zombie != null && zombie.IsSpawned)
         {
             end = point;
             lastHitWasHead = part == Bone.Head;
@@ -191,6 +200,18 @@ public class Gun : NetworkBehaviour
 
         if (part >= BodyRig.Bones) return;
         zombie.TakeHit((Bone)part, whip ? whipDamage : damage, Vector3.ClampMagnitude(spot, 1f), direction.normalized, whip, OwnerClientId);
+    }
+
+    // Friendly fire. What it does is one of the settings in the crew room.
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+    void HitFriendRpc(NetworkObjectReference target, Vector3 direction)
+    {
+        if (!JobRules.BulletsHitFriends || Time.time < hostNextShotAt) return;
+        hostNextShotAt = Time.time + timeBetweenShots * 0.5f;
+        if (!target.TryGet(out NetworkObject friend) || !friend.TryGetComponent(out PlayerHealth hurt)) return;
+        if (Vector3.Distance(transform.position, friend.transform.position) > range + 3f) return;
+        if (JobRules.BulletsHurtFriends) hurt.TakeDamage(Mathf.RoundToInt(damage * 0.5f));
+        else hurt.Shove(direction);
     }
 
     [Rpc(SendTo.NotMe, InvokePermission = RpcInvokePermission.Owner)]

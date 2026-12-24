@@ -33,7 +33,9 @@ public static class RetroUI
     // Call this first in every OnGUI.
     public static void Begin()
     {
-        Scale = Mathf.Max(1f, Mathf.Round(Screen.height / 540f));
+        // Whole numbers keep it crisp. In a tiny window it shrinks instead, so nothing overlaps.
+        float room = Mathf.Min(Screen.width / 800f, Screen.height / 450f);
+        Scale = room >= 1f ? Mathf.Clamp(Mathf.Round(Screen.height / 540f), 1f, Mathf.Floor(room)) : Mathf.Max(0.375f, Mathf.Floor(room * 8f) / 8f);
         W = Screen.width / Scale;
         H = Screen.height / Scale;
         if (thin != null && thin.font != null) return;
